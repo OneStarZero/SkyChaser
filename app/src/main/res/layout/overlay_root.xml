@@ -19,12 +19,11 @@
             android:contentDescription="主控图标" />
     </FrameLayout>
 
-    <!-- 折叠面板 -->
+    <!-- 折叠面板：默认隐藏 -->
     <LinearLayout
         android:id="@+id/overlay_panel"
-        android:layout_width="220dp"
+        android:layout_width="230dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="56dp"
         android:background="@drawable/bg_overlay_panel"
         android:orientation="vertical"
         android:padding="12dp"
@@ -47,6 +46,34 @@
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
+        <TextView
+            android:id="@+id/overlay_capture_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="采集: 已关闭"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/overlay_frame_stats"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="帧统计: -"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/overlay_capture_toggle"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_button_primary"
+            android:text="开启采集"
+            android:textColor="@color/bg_deep"
+            android:textSize="13sp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -58,9 +85,9 @@
                 android:layout_width="0dp"
                 android:layout_height="36dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_button_primary"
+                android:background="@drawable/bg_button_secondary"
                 android:text="设置"
-                android:textColor="@color/bg_deep"
+                android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
             <Button
@@ -70,7 +97,7 @@
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_button_secondary"
-                android:text="关闭"
+                android:text="收起"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
         </LinearLayout>

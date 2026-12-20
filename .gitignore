@@ -27,6 +27,14 @@ render.experimental.xml
 # Keystore files
 *.jks
 *.keystore
+signing.properties
+
+# 本地签名目录（防止误提交）
+.android-keys/
+
+# 打包输出与临时构建目录
+out/
+.build_tmp/
 
 # Google Services (e.g. APIs or Firebase)
 google-services.json

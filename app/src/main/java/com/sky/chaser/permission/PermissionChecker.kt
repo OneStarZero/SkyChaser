@@ -1,21 +1,28 @@
 package com.sky.chaser.permission
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import android.Manifest
-import android.content.pm.PackageManager
 
-/**
- * 统一检测各类权限状态。所有版本判断集中在此。
- */
 object PermissionChecker {
+
+    const val KEY_OVERLAY = "overlay"
+    const val KEY_MEDIA_PROJECTION = "media_projection"
+    const val KEY_NOTIFICATION = "notification"
+    const val KEY_STORAGE = "storage"
+    const val KEY_BATTERY = "battery"
+    const val KEY_ACCESSIBILITY = "accessibility"
+
+    const val PREFS_NAME = "sky_chaser_prefs"
+    const val KEY_MEDIA_PROJECTION_GRANTED = "media_projection_granted"
 
     fun snapshot(context: Context): PermissionSnapshot {
         return PermissionSnapshot(
@@ -31,14 +38,10 @@ object PermissionChecker {
     fun canDrawOverlays(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(context)
-        } else {
-            true
-        }
+        } else true
     }
 
     fun hasMediaProjectionConsent(context: Context): Boolean {
-        // MediaProjection 授权是会话级的，无法静态检测。
-        // 这里用持久化标记表示"曾经授权过"，实际会话在服务启动时再请求。
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_MEDIA_PROJECTION_GRANTED, false)
     }
@@ -62,15 +65,11 @@ object PermissionChecker {
     }
 
     fun hasStoragePermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 10+ 使用分区存储，导出到 app 专属目录无需权限
-            true
-        } else {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) true
+        else ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
@@ -86,8 +85,6 @@ object PermissionChecker {
         ) ?: return false
         return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
-
-    // ---- 跳转引导 ----
 
     fun openOverlaySettings(context: Context) {
         val intent = Intent(
@@ -128,7 +125,4 @@ object PermissionChecker {
             )
         }
     }
-
-    const val PREFS_NAME = "sky_chaser_prefs"
-    const val KEY_MEDIA_PROJECTION_GRANTED = "media_projection_granted"
 }
