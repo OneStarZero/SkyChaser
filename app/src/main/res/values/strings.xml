@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SkyChaser</string>
+    <string name="accessibility_service_label">SkyChaser 手势注入</string>
+    <string name="accessibility_description">用于在开启手势注入开关时执行点击操作，默认关闭</string>
+</resources>
