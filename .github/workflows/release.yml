@@ -89,7 +89,70 @@ jobs:
         working-directory: .build_tmp
         run: |
           set -e
-          python3 -c "import re,pathlib;g=next((p for p in [pathlib.Path('app/build.gradle.kts'),pathlib.Path('app/build.gradle')] if p.exists()),None);assert g,'no gradle';s=g.read_text();s=re.sub(r'isMinifyEnabled\s*=\s*(true|false)','isMinifyEnabled = true',s);s=re.sub(r'isShrinkResources\s*=\s*(true|false)','isShrinkResources = true',s);idx=s.find('android {');idx=idx if idx!=-1 else s.find('android{');brace=s.find('{',idx);s=s[:brace+1]+'\n    lint { checkReleaseBuilds = false; abortOnError = false }\n'+s[brace+1:];exec('if \"packaging {\" not in s and \"packagingOptions\" not in s:idx=s.find(\"android {\");brace=s.find(\"{\",idx);s=s[:brace+1]+\"\\n    packaging { resources { excludes += setOf(\\\"META-INF/*.version\\\",\\\"META-INF/*.md\\\",\\\"META-INF/*.txt\\\",\\\"META-INF/*.properties\\\",\\\"META-INF/AL2.0\\\",\\\"META-INF/LGPL2.1\\\",\\\"META-INF/LICENSE*\\\",\\\"META-INF/NOTICE*\\\",\\\"kotlin-tooling-metadata.json\\\",\\\"**/*.kotlin_module\\\",\\\"**/*.kotlin_metadata\\\",\\\"**/*.kotlin_builtins\\\",\\\"**/DebugProbesKt.bin\\\",\\\"**/*.map\\\") } }\\n\"+s[brace+1:]');exec('def rb(src,key):\n k=key+\" {\"\n while True:\n  idx=src.find(k)\n  if idx==-1: return src\n  brace=src.find(\"{\",idx);depth=0;i=brace\n  while i<len(src):\n   if src[i]==\"{\": depth+=1\n   elif src[i]==\"}\":\n    depth-=1\n    if depth==0:\n     end=i+1\n     while end<len(src) and src[end] in \" \\t\": end+=1\n     if end<len(src) and src[end]==\"\\n\": end+=1\n     return src[:idx]+src[end:]\n   i+=1\n  return src\ns=rb(s,\"splits\")');exec('idx=s.find(\"android {\");brace=s.find(\"{\",idx);s=s[:brace+1]+\"\\n    splits { abi { isEnable = true; reset(); include(\\\"arm64-v8a\\\", \\\"armeabi-v7a\\\"); isUniversalApk = false } }\\n\"+s[brace+1:]');g.write_text(s);pro=pathlib.Path('app/proguard-rules.pro');pro.parent.mkdir(parents=True,exist_ok=True);pro.open('a').write('\n-assumenosideeffects class android.util.Log { public static *** d(...); public static *** v(...); public static *** i(...); public static *** w(...); public static *** e(...); }\n-keep class com.sky.chaser.nativebridge.** { *; }\n-keep class org.tensorflow.lite.** { *; }\n-keep class com.sky.chaser.capture.TfliteDetector { *; }\n-allowaccessmodification\n-optimizationpasses 5\n-ignorewarnings\n-dontwarn **\n-repackageclasses \'o\'\n');gp=pathlib.Path('gradle.properties');gp.open('a').write('\nandroid.enableR8.fullMode=true\nandroid.nonTransitiveRClass=true\nandroid.useAndroidX=true\nandroid.enableJetifier=false\norg.gradle.parallel=true\norg.gradle.caching=true\norg.gradle.configuration-cache=true\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nkotlin.compiler.execution.strategy=in-process\n');print('injected')"
+
+          GRADLE_FILE=""
+          if [ -f app/build.gradle.kts ]; then
+            GRADLE_FILE="app/build.gradle.kts"
+          elif [ -f app/build.gradle ]; then
+            GRADLE_FILE="app/build.gradle"
+          else
+            echo "No app/build.gradle found"
+            exit 1
+          fi
+
+          sed -i -E 's/isMinifyEnabled[[:space:]]*=[[:space:]]*(true|false)/isMinifyEnabled = true/g' "$GRADLE_FILE"
+          sed -i -E 's/isMinifyEnabled[[:space:]]+(true|false)/isMinifyEnabled true/g' "$GRADLE_FILE"
+          sed -i -E 's/isShrinkResources[[:space:]]*=[[:space:]]*(true|false)/isShrinkResources = true/g' "$GRADLE_FILE"
+          sed -i -E 's/isShrinkResources[[:space:]]+(true|false)/isShrinkResources true/g' "$GRADLE_FILE"
+
+          # lint off
+          if ! grep -q "lint {" "$GRADLE_FILE"; then
+            sed -i '0,/android {/s//android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' "$GRADLE_FILE"
+          fi
+
+          # packaging excludes
+          if ! grep -q "packaging {" "$GRADLE_FILE"; then
+            sed -i '0,/android {/s//android {\n    packaging {\n        resources {\n            excludes += setOf(\n                "META-INF\/*.version", "META-INF\/*.md", "META-INF\/*.txt", "META-INF\/*.properties",\n                "META-INF\/AL2.0", "META-INF\/LGPL2.1", "META-INF\/LICENSE*", "META-INF\/NOTICE*",\n                "kotlin-tooling-metadata.json", "**\/*.kotlin_module", "**\/*.kotlin_metadata",\n                "**\/*.kotlin_builtins", "**\/DebugProbesKt.bin", "**\/*.map"\n            )\n        }\n    }/' "$GRADLE_FILE"
+          fi
+
+          # splits abi
+          sed -i '/^[[:space:]]*splits[[:space:]]*{/,/^[[:space:]]*}/d' "$GRADLE_FILE"
+          sed -i '0,/android {/s//android {\n    splits {\n        abi {\n            isEnable = true\n            reset()\n            include("arm64-v8a", "armeabi-v7a")\n            isUniversalApk = false\n        }\n    }/' "$GRADLE_FILE"
+
+          # proguard
+          mkdir -p app
+          cat >> app/proguard-rules.pro <<'PROGUARD'
+          -assumenosideeffects class android.util.Log {
+              public static *** d(...);
+              public static *** v(...);
+              public static *** i(...);
+              public static *** w(...);
+              public static *** e(...);
+          }
+          -keep class com.sky.chaser.nativebridge.** { *; }
+          -keep class org.tensorflow.lite.** { *; }
+          -keep class com.sky.chaser.capture.TfliteDetector { *; }
+          -allowaccessmodification
+          -optimizationpasses 5
+          -ignorewarnings
+          -dontwarn **
+          -repackageclasses 'o'
+          PROGUARD
+
+          # gradle.properties
+          cat >> gradle.properties <<'PROPS'
+          android.enableR8.fullMode=true
+          android.nonTransitiveRClass=true
+          android.useAndroidX=true
+          android.enableJetifier=false
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          org.gradle.configuration-cache=true
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          kotlin.compiler.execution.strategy=in-process
+          PROPS
+
+          echo "Injected compression config"
 
       - name: Build Split Release APKs
         shell: bash
