@@ -54,24 +54,30 @@ class FloatMenuView(private val context: Context) {
         baseY = UiKit.dp(context, 86f)
 
         val panelWidth = min((dm.widthPixels * 0.58f).toInt(), UiKit.dp(context, 210f))
-        val settingsWidth = min((dm.widthPixels * 0.64f).toInt(), UiKit.dp(context, 236f))
-        val maxScrollHeight = min((dm.heightPixels * 0.40f).toInt(), UiKit.dp(context, 260f))
+        val settingsWidth = min((dm.widthPixels * 0.76f).toInt(), UiKit.dp(context, 280f))
+        val maxScrollHeight = min((dm.heightPixels * 0.52f).toInt(), UiKit.dp(context, 340f))
 
         val container = FrameLayout(context).apply {
             setBackgroundColor(0x00000000)
         }
 
+        // 悬浮球：直接图片 + 纯蓝描边，无底圆
+        val ballSize = UiKit.dp(context, 48f)
         val ballView = FrameLayout(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Theme.BG_ELEVATED)
-                setStroke(UiKit.dp(context, 1.2f), Theme.ACCENT_ICE)
+                setColor(0x00000000)
+                setStroke(UiKit.dp(context, 2f), Theme.ACCENT_ICE)
             }
-            val size = UiKit.dp(context, 48f)
-            layoutParams = FrameLayout.LayoutParams(size, size)
+            layoutParams = FrameLayout.LayoutParams(ballSize, ballSize)
+            clipToOutline = true
             addView(
                 IconView(context, IconView.Kind.FURRY_BITMAP, Theme.ACCENT_ICE),
-                FrameLayout.LayoutParams(UiKit.dp(context, 34f), UiKit.dp(context, 34f), Gravity.CENTER)
+                FrameLayout.LayoutParams(
+                    ballSize - UiKit.dp(context, 4f),
+                    ballSize - UiKit.dp(context, 4f),
+                    Gravity.CENTER
+                )
             )
         }
         ball = ballView
@@ -178,7 +184,7 @@ class FloatMenuView(private val context: Context) {
 
         val settingsCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 9f), UiKit.dp(context, 6f), UiKit.dp(context, 9f), UiKit.dp(context, 7f))
+            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 7f), UiKit.dp(context, 10f), UiKit.dp(context, 8f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             )
@@ -346,7 +352,7 @@ class FloatMenuView(private val context: Context) {
         val scroll = settingsScroll ?: return
         val inner = settingsInner ?: return
         val dm = context.resources.displayMetrics
-        val maxH = min((dm.heightPixels * 0.40f).toInt(), UiKit.dp(context, 260f))
+        val maxH = min((dm.heightPixels * 0.52f).toInt(), UiKit.dp(context, 340f))
 
         inner.post {
             val measured = inner.measuredHeight

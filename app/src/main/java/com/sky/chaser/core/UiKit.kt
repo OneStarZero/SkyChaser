@@ -259,24 +259,47 @@ object UiKit {
         }
 
         val label = TextView(context).apply {
-            text = if (!detail.isNullOrBlank()) "$title ?" else title
+            text = title
             setTextColor(Theme.TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 14f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            if (!detail.isNullOrBlank()) {
+        }
+        titleRow.addView(label)
+
+        if (!detail.isNullOrBlank()) {
+            val btnSize = dp(context, 24f)
+            val detailBtn = TextView(context).apply {
+                text = "?"
+                setTextColor(Theme.ACCENT_ICE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                gravity = Gravity.CENTER
                 isClickable = true
+                isFocusable = true
+                setPadding(0, 0, 0, 0)
+                background = roundedBg(
+                    Theme.BG_ELEVATED,
+                    btnSize.toFloat() / 2f,
+                    Theme.ACCENT_ICE,
+                    dp(context, 1f)
+                )
+                layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply {
+                    marginEnd = dp(context, 6f)
+                }
                 setOnClickListener {
                     showDetailDialog(context, title, detail)
                 }
             }
+            pressScale(detailBtn)
+            titleRow.addView(detailBtn)
         }
+
         val valueText = TextView(context).apply {
             text = format(current)
             setTextColor(Theme.ACCENT_ICE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
             typeface = Typeface.create("monospace", Typeface.BOLD)
         }
-        titleRow.addView(label)
         titleRow.addView(valueText)
         wrapper.addView(titleRow)
 

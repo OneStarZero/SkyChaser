@@ -3,18 +3,20 @@ package com.sky.chaser.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.sky.chaser.BuildConfig
+import com.sky.chaser.R
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.FurryBackgroundView
-import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.SafeArea
 import com.sky.chaser.core.Theme
@@ -63,24 +65,18 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val badge = FrameLayout(this).apply {
-            background = UiKit.roundedBg(
-                Theme.BG_ELEVATED,
-                UiKit.dp(this@MainActivity, Theme.R14).toFloat(),
-                Theme.SECONDARY_DEEP,
-                UiKit.dp(this@MainActivity, 1f)
-            )
+
+        val iconView = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                UiKit.dp(this@MainActivity, 48f), UiKit.dp(this@MainActivity, 48f)
+                UiKit.dp(this@MainActivity, 52f), UiKit.dp(this@MainActivity, 52f)
             )
-            addView(
-                IconView(this@MainActivity, IconView.Kind.EARS, Theme.ACCENT_ICE),
-                FrameLayout.LayoutParams(
-                    UiKit.dp(this@MainActivity, 28f), UiKit.dp(this@MainActivity, 28f), Gravity.CENTER
-                )
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageBitmap(
+                runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_launcher) }.getOrNull()
             )
+            setBackgroundResource(0)
         }
-        headerRow.addView(badge)
+        headerRow.addView(iconView)
 
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

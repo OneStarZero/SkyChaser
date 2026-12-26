@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.View
 import com.sky.chaser.R
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
@@ -28,26 +29,26 @@ class FurryBackgroundView @JvmOverloads constructor(
 
     private val mascotBitmap: Bitmap? = loadRandomMascot()
 
-    private val mascotX = 0.44f + rng.nextFloat() * 0.22f
-    private val mascotY = 0.54f + rng.nextFloat() * 0.14f
-    private val mascotScale = 0.26f + rng.nextFloat() * 0.08f
+    private val mascotX = 0.42f + rng.nextFloat() * 0.16f
+    private val mascotY = 0.54f + rng.nextFloat() * 0.10f
+    private val mascotScale = 0.62f + rng.nextFloat() * 0.16f
     private val mascotFlip = rng.nextBoolean()
-    private val mascotAlpha = 70 + rng.nextInt(36)
+    private val mascotAlpha = 66 + rng.nextInt(30)
 
-    private val stars = List(80) {
+    private val stars = List(90) {
         Star(
             x = rng.nextFloat(),
             y = rng.nextFloat(),
-            radius = 0.7f + rng.nextFloat() * 1.6f,
+            radius = 0.7f + rng.nextFloat() * 1.8f,
             alpha = 18 + rng.nextInt(36)
         )
     }
 
-    private val paws = List(6) {
+    private val paws = List(7) {
         Paw(
             x = rng.nextFloat(),
             y = rng.nextFloat(),
-            scale = 0.5f + rng.nextFloat() * 0.7f,
+            scale = 0.5f + rng.nextFloat() * 0.8f,
             rotation = rng.nextFloat() * 360f,
             alpha = 10 + rng.nextInt(14)
         )
@@ -81,7 +82,7 @@ class FurryBackgroundView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val minSide = min(w, h)
+        val full = max(w, h)
         val density = context.resources.displayMetrics.density
 
         canvas.drawColor(Color.parseColor("#07101F"))
@@ -98,7 +99,7 @@ class FurryBackgroundView @JvmOverloads constructor(
         for (paw in paws) {
             val cx = w * paw.x
             val cy = h * paw.y
-            val s = minSide * 0.036f * paw.scale
+            val s = full * 0.036f * paw.scale
             if (s <= 0f) continue
             canvas.save()
             canvas.rotate(paw.rotation, cx, cy)
@@ -114,7 +115,7 @@ class FurryBackgroundView @JvmOverloads constructor(
         val bmp = mascotBitmap ?: return
         val cx = w * mascotX
         val cy = h * mascotY
-        val targetSize = (minSide * mascotScale).toInt().coerceAtLeast(64)
+        val targetSize = (full * mascotScale).toInt().coerceAtLeast(160)
         val bw = bmp.width
         val bh = bmp.height
         val ratio = bw.toFloat() / bh.toFloat()
@@ -128,11 +129,11 @@ class FurryBackgroundView @JvmOverloads constructor(
             dstW = (targetSize * ratio).toInt()
         }
 
-        val boxHalfW = dstW / 2f + density * 10f
-        val boxHalfH = dstH / 2f + density * 10f
-        val corner = min(boxHalfW, boxHalfH) * 0.28f
+        val boxHalfW = dstW / 2f + density * 12f
+        val boxHalfH = dstH / 2f + density * 12f
+        val corner = min(boxHalfW, boxHalfH) * 0.26f
         val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(70, 56, 189, 248)
+            color = Color.argb(64, 56, 189, 248)
             style = Paint.Style.STROKE
             strokeWidth = density * 1.2f
             strokeCap = Paint.Cap.ROUND
@@ -147,7 +148,7 @@ class FurryBackgroundView @JvmOverloads constructor(
         canvas.drawLine(cx + boxHalfW, cy + boxHalfH, cx + boxHalfW, cy + boxHalfH - corner, boxPaint)
 
         val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(60, 125, 211, 252)
+            color = Color.argb(56, 125, 211, 252)
             strokeWidth = density * 1.0f
         }
         canvas.drawLine(cx, 0f, cx, cy - boxHalfH, rayPaint)
