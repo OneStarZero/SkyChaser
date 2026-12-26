@@ -1,8 +1,8 @@
 package com.sky.chaser.capture
-
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.sky.chaser.nativebridge.NativeVision
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
@@ -10,200 +10,134 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
-import kotlin.math.max
-import kotlin.math.min
-
 class TfliteDetector(private val context: Context) {
-
     companion object {
-        val CLASS_NAMES = arrayOf(
-            "染料",
-            "普通花",
-            "玩家",
-            "红蜡烛",
-            "季节蜡烛",
-            "白蜡烛",
-            "金人"
-        )
-        private const val MODEL_FILE = "sky_yolov8n.tflite"
-        private const val CONF_THRESHOLD = 0.25f
-        private const val IOU_THRESHOLD = 0.45f
+        // 严格对应 sky_data.yaml:
+        // 0 dark_child, 1 dye_flower, 2 normal_flower, 3 red_candle, 4 sky_child, 5 white_candle, 6 wing_light
+        val CLASS_NAMES = arrayOf("小黑", "染料花", "普通花", "红蜡烛", "光之子", "白蜡烛", "金人")
+        private const val MODEL = "sky_yolov8n.tflite"
+        private const val CONF = 0.28f
+        private const val IOU = 0.45f
     }
-
-    private val interpreter: Interpreter
-
-    init {
-        val model = loadModelFile()
-        interpreter = Interpreter(model, Interpreter.Options().apply { setNumThreads(4) })
-    }
-
-    private fun loadModelFile(): MappedByteBuffer {
-        val fd = context.assets.openFd(MODEL_FILE)
-        FileInputStream(fd.fileDescriptor).use { input ->
-            return input.channel.map(
-                FileChannel.MapMode.READ_ONLY,
-                fd.startOffset,
-                fd.declaredLength
-            )
+    private val interpreter: Interpreter = Interpreter(loadModel(), Interpreter.Options().setNumThreads(4))
+    private fun loadModel(): MappedByteBuffer {
+        val fd = context.assets.openFd(MODEL)
+        FileInputStream(fd.fileDescriptor).use { fis ->
+            return fis.channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
         }
     }
-
     fun detect(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
-        val inputTensor = interpreter.getInputTensor(0)
-        val shape = inputTensor.shape()
+        val inTensor = interpreter.getInputTensor(0)
+        val shape = inTensor.shape()
         val inH = shape[1]
         val inW = shape[2]
-
         val resized = Bitmap.createScaledBitmap(bitmap, inW, inH, true)
-        val inputBuffer = convertBitmapToByteBuffer(resized, inW, inH, inputTensor.dataType())
-
-        val outputTensor = interpreter.getOutputTensor(0)
-        val outputBuffer = ByteBuffer.allocateDirect(outputTensor.numBytes())
-            .order(ByteOrder.nativeOrder())
-
-        interpreter.run(inputBuffer, outputBuffer)
-        outputBuffer.rewind()
-
-        return decodeOutput(outputBuffer, outputTensor.shape(), inW, inH)
-    }
-
-    private fun convertBitmapToByteBuffer(
-        bitmap: Bitmap,
-        width: Int,
-        height: Int,
-        dataType: DataType
-    ): ByteBuffer {
-        val isFloat = dataType == DataType.FLOAT32
-        val bytesPerChannel = if (isFloat) 4 else 1
-        val buffer = ByteBuffer.allocateDirect(width * height * 3 * bytesPerChannel)
-            .order(ByteOrder.nativeOrder())
-
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
-        for (p in pixels) {
-            val r = (p shr 16) and 0xFF
-            val g = (p shr 8) and 0xFF
-            val b = p and 0xFF
-            if (isFloat) {
-                buffer.putFloat(r / 255f)
-                buffer.putFloat(g / 255f)
-                buffer.putFloat(b / 255f)
-            } else {
-                buffer.put(r.toByte())
-                buffer.put(g.toByte())
-                buffer.put(b.toByte())
-            }
-        }
-        buffer.rewind()
-        return buffer
-    }
-
-    private fun decodeOutput(
-        buffer: ByteBuffer,
-        shape: IntArray,
-        inW: Int,
-        inH: Int
-    ): List<DetectedObject> {
-        val nc = CLASS_NAMES.size
-        val channels = nc + 4
-        val isChannelFirst = shape.size == 3 && shape[1] == channels
-        val numBoxes = if (isChannelFirst) shape[2] else shape[1]
-
+        val outTensor = interpreter.getOutputTensor(0)
+        val outShape = outTensor.shape()
+        val outBuf = ByteBuffer.allocateDirect(outTensor.numBytes()).order(ByteOrder.nativeOrder())
+        val inBuf = toBuffer(resized, inW, inH, inTensor.dataType())
+        interpreter.run(inBuf, outBuf)
+        outBuf.rewind()
+        val channels = CLASS_NAMES.size + 4
+        val numBoxes = if (outShape.size == 3 && outShape[1] == channels) outShape[2] else outShape[1]
         val data = FloatArray(numBoxes * channels)
-        if (isChannelFirst) {
-            for (c in 0 until channels) {
-                for (i in 0 until numBoxes) {
-                    data[i * channels + c] = buffer.float
-                }
-            }
+        if (outShape.size == 3 && outShape[1] == channels) {
+            for (c in 0 until channels) for (i in 0 until numBoxes) data[i * channels + c] = outBuf.float
         } else {
-            for (i in 0 until numBoxes * channels) {
-                data[i] = buffer.float
-            }
+            for (i in 0 until numBoxes * channels) data[i] = outBuf.float
         }
-
-        val raw = mutableListOf<DetectedObject>()
+        val bmpW = bitmap.width
+        val bmpH = bitmap.height
+        val pixels = IntArray(bmpW * bmpH)
+        bitmap.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
+        val candidates = mutableListOf<DetectedObject>()
+        val boxes = FloatArray(numBoxes * 4)
+        val scores = FloatArray(numBoxes)
+        var count = 0
         var id = 1
-
         for (i in 0 until numBoxes) {
             val base = i * channels
-            val cx = data[base]
-            val cy = data[base + 1]
-            val w = data[base + 2]
-            val h = data[base + 3]
-
-            var bestScore = 0f
-            var bestClass = -1
-            for (c in 0 until nc) {
+            val cx = data[base]; val cy = data[base + 1]; val w = data[base + 2]; val h = data[base + 3]
+            var best = 0f; var cls = -1
+            for (c in 0 until CLASS_NAMES.size) {
                 val s = data[base + 4 + c]
-                if (s > bestScore) {
-                    bestScore = s
-                    bestClass = c
-                }
+                if (s > best) { best = s; cls = c }
             }
-            if (bestScore < CONF_THRESHOLD || bestClass < 0) continue
-
+            if (best < CONF || cls < 0) continue
             val x1 = ((cx - w / 2f) / inW).coerceIn(0f, 1f)
             val y1 = ((cy - h / 2f) / inH).coerceIn(0f, 1f)
             val x2 = ((cx + w / 2f) / inW).coerceIn(0f, 1f)
             val y2 = ((cy + h / 2f) / inH).coerceIn(0f, 1f)
             if (x2 <= x1 || y2 <= y1) continue
-
             val rect = RectF(x1, y1, x2, y2)
-            raw.add(
+            boxes[count * 4] = x1; boxes[count * 4 + 1] = y1
+            boxes[count * 4 + 2] = x2; boxes[count * 4 + 3] = y2
+            scores[count] = best
+            candidates.add(
                 DetectedObject(
-                    id = id++,
-                    classId = bestClass,
-                    name = CLASS_NAMES[bestClass],
-                    status = statusFor(bestClass, rect),
-                    confidence = bestScore,
-                    bbox = rect,
-                    centerX = rect.centerX(),
-                    centerY = rect.centerY()
+                    id++, cls, CLASS_NAMES[cls],
+                    computeStatus(cls, rect, bitmap, pixels),
+                    best, rect, rect.centerX(), rect.centerY()
                 )
             )
+            count++
         }
-
-        return nms(raw)
+        if (count == 0) return emptyList()
+        val keep = NativeVision.nmsIndices(boxes.copyOf(count * 4), scores.copyOf(count), count, IOU)
+        return keep.map { candidates[it] }.sortedByDescending { it.confidence }.take(15)
     }
-
-    private fun statusFor(cls: Int, rect: RectF): String {
+    private fun toBuffer(bitmap: Bitmap, w: Int, h: Int, type: DataType): ByteBuffer {
+        val isFloat = type == DataType.FLOAT32
+        val bpc = if (isFloat) 4 else 1
+        val buf = ByteBuffer.allocateDirect(w * h * 3 * bpc).order(ByteOrder.nativeOrder())
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        for (p in pixels) {
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            if (isFloat) {
+                buf.putFloat(r / 255f); buf.putFloat(g / 255f); buf.putFloat(b / 255f)
+            } else {
+                buf.put(r.toByte()); buf.put(g.toByte()); buf.put(b.toByte())
+            }
+        }
+        buf.rewind()
+        return buf
+    }
+    private fun computeStatus(cls: Int, rect: RectF, bitmap: Bitmap, pixels: IntArray): String {
         return when (cls) {
-            2 -> when {
+            0 -> "未点亮"
+            1 -> if (rect.width() < 0.08f) "染料花" else "染料蝴蝶"
+            2 -> "普通花"
+            3, 5 -> {
+                val w = bitmap.width
+                val h = bitmap.height
+                val l = (rect.left * w).toInt()
+                val t = (rect.top * h).toInt()
+                val r = (rect.right * w).toInt()
+                val b = (rect.bottom * h).toInt()
+                val topRegionBottom = (t + (b - t) / 3).coerceAtLeast(t + 1)
+                val luma = NativeVision.computeRegionLuma(pixels, w, h, l, t, r, topRegionBottom)
+                val cx = ((l + r) / 2).coerceIn(0, w - 1)
+                val cy = (t + (b - t) * 0.25f).toInt().coerceIn(0, h - 1)
+                val c = pixels[cy * w + cx]
+                val rr = (c shr 16) and 0xFF
+                val gg = (c shr 8) and 0xFF
+                val bb = c and 0xFF
+                when {
+                    rr > 200 && gg > 100 && bb < 120 -> "已点燃"
+                    luma < 70 -> "已收集/燃尽"
+                    else -> "未点燃"
+                }
+            }
+            4 -> when {
                 rect.centerX() < 0.35f -> "左侧"
                 rect.centerX() > 0.65f -> "右侧"
                 else -> "正前方"
             }
-            3 -> "红蜡烛"
-            4 -> "季节蜡烛"
-            5 -> "白蜡烛"
             6 -> "可收集"
-            0 -> "染料"
-            1 -> "普通花"
             else -> "未知"
         }
-    }
-
-    private fun nms(list: List<DetectedObject>): List<DetectedObject> {
-        val sorted = list.sortedByDescending { it.confidence }.toMutableList()
-        val kept = mutableListOf<DetectedObject>()
-        while (sorted.isNotEmpty()) {
-            val best = sorted.removeAt(0)
-            kept.add(best)
-            sorted.removeAll { it.classId == best.classId && iou(best.bbox, it.bbox) > IOU_THRESHOLD }
-        }
-        return kept.take(15)
-    }
-
-    private fun iou(a: RectF, b: RectF): Float {
-        val left = max(a.left, b.left)
-        val top = max(a.top, b.top)
-        val right = min(a.right, b.right)
-        val bottom = min(a.bottom, b.bottom)
-        val inter = max(0f, right - left) * max(0f, bottom - top)
-        if (inter <= 0f) return 0f
-        val union = a.width() * a.height() + b.width() * b.height() - inter
-        return if (union <= 0f) 0f else inter / union
     }
 }

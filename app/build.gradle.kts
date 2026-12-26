@@ -6,13 +6,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val versionPropsFile = rootProject.file("version.properties")
-val versionProps = Properties().apply {
-    load(FileInputStream(versionPropsFile))
-}
-
-val appVersionName = "${versionProps["VERSION_MAJOR"]}.${versionProps["VERSION_MINOR"]}.${versionProps["VERSION_PATCH"]}"
-val appVersionCode = versionProps["VERSION_CODE"].toString().toInt()
+val vProps = Properties().apply { load(FileInputStream(rootProject.file("version.properties"))) }
+val appVersionName = "${vProps["VERSION_MAJOR"]}.${vProps["VERSION_MINOR"]}.${vProps["VERSION_PATCH"]}"
+val appVersionCode = vProps["VERSION_CODE"].toString().toInt()
 
 android {
     namespace = "com.sky.chaser"
@@ -26,36 +22,34 @@ android {
         versionName = appVersionName
     }
 
-    buildFeatures {
-        buildConfig = true
+    buildFeatures { buildConfig = true }
+
+    androidResources {
+        noCompress += "tflite"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (project.findProperty("SKY_STORE_FILE") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
-androidResources {
-    noCompress += "tflite"
-}
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
-implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.tensorflow:tensorflow-lite:2.14.0")
+    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
 }

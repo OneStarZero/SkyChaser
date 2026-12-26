@@ -1,5 +1,4 @@
 package com.sky.chaser.service
-
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,220 +11,53 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.sky.chaser.R
+import com.sky.chaser.capture.CaptureConfig
 import com.sky.chaser.capture.CaptureFrame
-import com.sky.chaser.capture.CvDetector
 import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.capture.ScreenCaptureManager
 import com.sky.chaser.capture.SimpleTracker
-import com.sky.chaser.config.CaptureConfig
+import com.sky.chaser.capture.TfliteDetector
 import com.sky.chaser.overlay.OverlayController
-
 class SkyChaserService : Service() {
-
-    private var overlayController: OverlayController? = null
-    private var captureManager: ScreenCaptureManager? = null
-private val detector by lazy { TfliteDetector(this) }
-    private val tracker = SimpleTracker()
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    private var captureActive = false
-    private var pendingResultCode = 0
-    private var pendingResultData: Intent? = null
-    private var lastFrameIndex = -1L
-
-    override fun onCreate() {
-        super.onCreate()
-        createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
-        if (overlayController == null) {
-            overlayController = OverlayController(this).also { it.attach() }
-        }
-    }
-
+    private var overlay: OverlayController? = null; private var capture: ScreenCaptureManager? = null
+    private val tracker = SimpleTracker(); private val main = Handler(Looper.getMainLooper()); private val detector by lazy { TfliteDetector(this) }
+    private var active = false; private var resultCode = 0; private var resultData: Intent? = null
+    override fun onCreate() { super.onCreate(); createChannel(); startForeground(NOTI_ID, buildNoti()); overlay = OverlayController(this).also { it.attach() } }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            when (intent?.action) {
-                ACTION_TOGGLE_CAPTURE -> toggleCapture()
-                ACTION_SET_CAPTURE_RESULT -> {
-                    pendingResultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
-                    pendingResultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(EXTRA_RESULT_DATA)
-                    }
-                }
-                ACTION_STOP_SERVICE -> {
-                    stopCapture()
-                    overlayController?.detach()
-                    overlayController = null
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-            }
-        } catch (t: Throwable) {
-            Log.e(TAG, "onStartCommand failed", t)
-        }
+        try { when (intent?.action) {
+            ACTION_TOGGLE -> toggle()
+            ACTION_RESULT -> { resultCode = intent.getIntExtra(EXTRA_CODE, 0); resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableExtra(EXTRA_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_DATA) }
+            ACTION_STOP -> { stopCapture(); overlay?.detach(); overlay = null; stopSelf(); return START_NOT_STICKY }
+        } } catch (t: Throwable) { Log.e("SkyService", "start", t) }
         return START_STICKY
     }
-
-    private fun toggleCapture() {
-        if (captureActive) {
-            stopCapture()
-        } else {
-            val code = pendingResultCode
-            val data = pendingResultData
-            if (code == 0 || data == null) {
-                overlayController?.updateCaptureState(false, "需先授权屏幕捕获")
-                return
-            }
-            startCapture(code, data)
-        }
-    }
-
-    private fun startCapture(resultCode: Int, data: Intent) {
+    private fun toggle() { if (active) stopCapture() else { val c = resultCode; val d = resultData; if (c == 0 || d == null) { overlay?.updateCaptureState(false, "需先授权屏幕捕获"); return }; startCapture(c, d) } }
+    private fun startCapture(code: Int, data: Intent) {
         stopCaptureInternal()
-        try {
-            val manager = ScreenCaptureManager(
-                context = this,
-                config = CaptureConfig(
-                    targetFps = 10,
-                    scale = 0.4f,
-                    dropFramesWhenBusy = true
-                ),
-                onFrame = { frame -> handleFrame(frame) }
-            )
-            val ok = manager.start(resultCode, data)
-            if (!ok) {
-                overlayController?.updateCaptureState(false, "启动采集失败")
-                return
-            }
-            captureManager = manager
-            captureActive = true
-            overlayController?.updateCaptureState(true, "采集: 运行中")
-        } catch (t: Throwable) {
-            Log.e(TAG, "startCapture failed", t)
-            overlayController?.updateCaptureState(false, "启动采集异常")
-        }
+        try { val mgr = ScreenCaptureManager(this, CaptureConfig(targetFps = 12, scale = 0.5f)) { f -> onFrame(f) }
+            if (!mgr.start(code, data)) { overlay?.updateCaptureState(false, "启动采集失败"); return }
+            capture = mgr; active = true; overlay?.updateCaptureState(true, "采集: 运行中")
+        } catch (t: Throwable) { Log.e("SkyService", "cap", t); overlay?.updateCaptureState(false, "启动采集异常") }
     }
-
-    private fun stopCapture() {
-        stopCaptureInternal()
-        overlayController?.updateCaptureState(false, "采集: 已关闭")
-        overlayController?.clearObjects()
+    private fun stopCapture() { stopCaptureInternal(); overlay?.updateCaptureState(false, "采集: 已关闭"); overlay?.clearObjects() }
+    private fun stopCaptureInternal() { runCatching { capture?.stop() }; capture = null; active = false }
+    private fun onFrame(frame: CaptureFrame) {
+        try { val raw = detector.detect(frame.bitmap, frame.frameIndex); val tracked = tracker.update(raw); val mainObj = tracked.maxByOrNull { it.confidence }
+            main.post { overlay?.submitResult(DetectionResult(frame.frameIndex, frame.timestampMs, tracked, mainObj)) }
+            frame.bitmap.recycle()
+        } catch (t: Throwable) { Log.e("SkyService", "frame", t) }
     }
-
-    private fun stopCaptureInternal() {
-        runCatching { captureManager?.stop() }
-        captureManager = null
-        captureActive = false
-        lastFrameIndex = -1L
-    }
-
-    private fun handleFrame(frame: CaptureFrame) {
-        try {
-            if (frame.frameIndex == lastFrameIndex) return
-            lastFrameIndex = frame.frameIndex
-
-            val raw = detector.detect(frame.bitmap, frame.frameIndex)
-            val tracked = tracker.update(raw)
-            val main = tracked.maxByOrNull { it.confidence }
-            val result = DetectionResult(
-                frameIndex = frame.frameIndex,
-                timestampMs = frame.timestampMs,
-                objects = tracked,
-                mainObject = main
-            )
-            // 主线程刷新绘制层，保证每帧都触发 invalidate
-            mainHandler.post {
-                overlayController?.submitResult(result)
-                overlayController?.updateFrameStats(frame.frameIndex, frame.width, frame.height)
-            }
-        } catch (t: Throwable) {
-            Log.e(TAG, "handleFrame failed", t)
-        }
-    }
-
-    override fun onDestroy() {
-        stopCaptureInternal()
-        overlayController?.detach()
-        overlayController = null
-        super.onDestroy()
-    }
-
+    override fun onDestroy() { stopCaptureInternal(); overlay?.detach(); overlay = null; super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "SkyChaser 运行状态",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "识别服务运行时的常驻通知"
-                setShowBadge(false)
-            }
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
-        }
-    }
-
-    private fun buildNotification(): Notification {
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("SkyChaser 运行中")
-            .setContentText("实时视觉识别")
-            .setSmallIcon(R.drawable.ic_settings)
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-    }
-
+    private fun createChannel() { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) { val ch = NotificationChannel(CHANNEL, "SkyChaser 运行状态", NotificationManager.IMPORTANCE_LOW); (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch) } }
+    private fun buildNoti(): Notification = NotificationCompat.Builder(this, CHANNEL).setContentTitle("SkyChaser 运行中").setContentText("实时视觉识别").setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
     companion object {
-        private const val TAG = "SkyChaserService"
-        const val CHANNEL_ID = "sky_chaser_service"
-        const val NOTIFICATION_ID = 1001
-
-        const val ACTION_TOGGLE_CAPTURE = "com.sky.chaser.action.TOGGLE_CAPTURE"
-        const val ACTION_SET_CAPTURE_RESULT = "com.sky.chaser.action.SET_CAPTURE_RESULT"
-        const val ACTION_STOP_SERVICE = "com.sky.chaser.action.STOP_SERVICE"
-        const val EXTRA_RESULT_CODE = "result_code"
-        const val EXTRA_RESULT_DATA = "result_data"
-
-        fun start(context: Context) {
-            val intent = Intent(context, SkyChaserService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-        }
-
-        fun sendCaptureResult(context: Context, resultCode: Int, data: Intent) {
-            val intent = Intent(context, SkyChaserService::class.java).apply {
-                action = ACTION_SET_CAPTURE_RESULT
-                putExtra(EXTRA_RESULT_CODE, resultCode)
-                putExtra(EXTRA_RESULT_DATA, data)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-        }
-
-        fun toggleCapture(context: Context) {
-            val intent = Intent(context, SkyChaserService::class.java).apply {
-                action = ACTION_TOGGLE_CAPTURE
-            }
-            context.startService(intent)
-        }
-
-        fun stopService(context: Context) {
-            val intent = Intent(context, SkyChaserService::class.java).apply {
-                action = ACTION_STOP_SERVICE
-            }
-            context.startService(intent)
-        }
+        const val CHANNEL = "sky_chaser_service"; const val NOTI_ID = 1001
+        const val ACTION_TOGGLE = "com.sky.chaser.action.TOGGLE"; const val ACTION_RESULT = "com.sky.chaser.action.RESULT"; const val ACTION_STOP = "com.sky.chaser.action.STOP"
+        const val EXTRA_CODE = "code"; const val EXTRA_DATA = "data"
+        fun start(c: Context) { val i = Intent(c, SkyChaserService::class.java); if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i) }
+        fun sendResult(c: Context, code: Int, data: Intent) { val i = Intent(c, SkyChaserService::class.java).apply { action = ACTION_RESULT; putExtra(EXTRA_CODE, code); putExtra(EXTRA_DATA, data) }; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i) }
+        fun toggleCapture(c: Context) { c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_TOGGLE }) }
+        fun stopService(c: Context) { c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_STOP }) }
     }
 }
