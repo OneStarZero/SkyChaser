@@ -114,7 +114,7 @@ class OverlayView(context: Context) : View(context) {
             if (OverlaySettings.drawName || OverlaySettings.drawStatus) {
                 val label = buildString {
                     if (OverlaySettings.drawName) append(obj.name)
-                    if (OverlaySettings.drawStatus) {
+                    if (OverlaySettings.drawStatus && obj.status.isNotBlank()) {
                         if (isNotEmpty()) append("  ")
                         append(obj.status)
                     }

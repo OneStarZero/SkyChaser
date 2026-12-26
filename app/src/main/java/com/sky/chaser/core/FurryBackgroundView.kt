@@ -11,41 +11,17 @@ import android.view.View
 import kotlin.math.min
 import kotlin.random.Random
 
+/**
+ * 随机绘制的蓝白/深灰 Furry 漫画角色背景。
+ * 每次创建随机生成角色位置、表情、围巾颜色、护目镜位置，并叠加追踪框/星点装饰。
+ * 无发光、无渐变文字、低对比不干扰前景。
+ */
 class FurryBackgroundView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
     private val seed = Random(System.nanoTime() xor hashCode().toLong())
-
-    private val earSlots = List(2) {
-        EarSlot(
-            x = 0.12f + seed.nextFloat() * 0.76f,
-            y = 0.10f + seed.nextFloat() * 0.26f,
-            w = 0.26f + seed.nextFloat() * 0.18f,
-            h = 0.32f + seed.nextFloat() * 0.20f,
-            side = if (it == 0) -1f else 1f
-        )
-    }
-
-    private val tailAnchors = List(3) {
-        TailAnchor(
-            x = seed.nextFloat(),
-            y = 0.55f + seed.nextFloat() * 0.35f,
-            curve = seed.nextFloat() * 1.4f - 0.7f,
-            width = 0.045f + seed.nextFloat() * 0.03f
-        )
-    }
-
-    private val paws = List(7) {
-        Paw(
-            x = seed.nextFloat(),
-            y = seed.nextFloat(),
-            scale = 0.55f + seed.nextFloat() * 0.85f,
-            rotation = seed.nextFloat() * 360f,
-            alpha = 10 + seed.nextInt(16)
-        )
-    }
 
     private val stars = List(90) {
         Star(
@@ -64,21 +40,40 @@ class FurryBackgroundView @JvmOverloads constructor(
         )
     }
 
-    // 随机 Furry 角色位置与姿态
+    private val paws = List(6) {
+        Paw(
+            x = seed.nextFloat(),
+            y = seed.nextFloat(),
+            scale = 0.5f + seed.nextFloat() * 0.7f,
+            rotation = seed.nextFloat() * 360f,
+            alpha = 10 + seed.nextInt(14)
+        )
+    }
+
     private val mascot = Mascot(
-        x = 0.55f + seed.nextFloat() * 0.30f,
-        y = 0.55f + seed.nextFloat() * 0.25f,
-        scale = 0.20f + seed.nextFloat() * 0.10f,
+        x = 0.48f + seed.nextFloat() * 0.22f,
+        y = 0.52f + seed.nextFloat() * 0.20f,
+        scale = 0.24f + seed.nextFloat() * 0.08f,
         flip = seed.nextBoolean(),
-        tintAlpha = 28 + seed.nextInt(18)
+        scarfColor = if (seed.nextBoolean()) Color.parseColor("#B91C1C") else Color.parseColor("#1E3A5F"),
+        gogglesOn = seed.nextBoolean(),
+        earTilt = seed.nextFloat() * 0.25f - 0.125f,
+        tintAlpha = 26 + seed.nextInt(14)
     )
 
-    private data class EarSlot(val x: Float, val y: Float, val w: Float, val h: Float, val side: Float)
-    private data class TailAnchor(val x: Float, val y: Float, val curve: Float, val width: Float)
-    private data class Paw(val x: Float, val y: Float, val scale: Float, val rotation: Float, val alpha: Int)
     private data class Star(val x: Float, val y: Float, val radius: Float, val alpha: Int)
     private data class Connection(val start: Int, val end: Int, val alpha: Int)
-    private data class Mascot(val x: Float, val y: Float, val scale: Float, val flip: Boolean, val tintAlpha: Int)
+    private data class Paw(val x: Float, val y: Float, val scale: Float, val rotation: Float, val alpha: Int)
+    private data class Mascot(
+        val x: Float,
+        val y: Float,
+        val scale: Float,
+        val flip: Boolean,
+        val scarfColor: Int,
+        val gogglesOn: Boolean,
+        val earTilt: Float,
+        val tintAlpha: Int
+    )
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -109,58 +104,6 @@ class FurryBackgroundView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, w, h * 0.42f, fillPaint)
         fillPaint.color = Color.parseColor("#091020")
         canvas.drawRect(0f, h * 0.58f, w, h, fillPaint)
-
-        // 随机兽耳剪影
-        for (ear in earSlots) {
-            val baseX = w * ear.x
-            val baseY = h * ear.y
-            val earW = minSide * ear.w
-            val earH = minSide * ear.h
-
-            val outer = Path()
-            outer.moveTo(baseX, baseY)
-            outer.quadTo(
-                baseX + ear.side * earW * 0.45f,
-                baseY - earH * 0.85f,
-                baseX + ear.side * earW,
-                baseY - earH * 0.25f
-            )
-            outer.quadTo(
-                baseX + ear.side * earW * 0.48f,
-                baseY + earH * 0.28f,
-                baseX,
-                baseY
-            )
-            outer.close()
-
-            fillPaint.color = Color.argb(24, 30, 58, 95)
-            canvas.drawPath(outer, fillPaint)
-            strokePaint.color = Color.argb(20, 56, 189, 248)
-            strokePaint.strokeWidth = density * 1.4f
-            canvas.drawPath(outer, strokePaint)
-        }
-
-        // 随机尾巴
-        for (t in tailAnchors) {
-            val startX = w * t.x
-            val startY = h * t.y
-            val p = Path()
-            p.moveTo(startX, startY)
-            p.cubicTo(
-                startX + w * 0.22f * t.curve,
-                startY - h * 0.16f,
-                startX - w * 0.18f * t.curve,
-                startY + h * 0.14f,
-                startX + w * 0.30f * t.curve,
-                startY - h * 0.10f
-            )
-            strokePaint.color = Color.argb(18, 30, 58, 95)
-            strokePaint.strokeWidth = minSide * t.width
-            canvas.drawPath(p, strokePaint)
-            strokePaint.color = Color.argb(24, 56, 189, 248)
-            strokePaint.strokeWidth = density * 1.1f
-            canvas.drawPath(p, strokePaint)
-        }
 
         // 随机爪印
         for (paw in paws) {
@@ -193,7 +136,24 @@ class FurryBackgroundView @JvmOverloads constructor(
             canvas.drawCircle(w * s.x, h * s.y, s.radius, fillPaint)
         }
 
-        // 随机 Furry 角色形象
+        // 追踪框装饰（软件特色）
+        val boxSize = minSide * 0.16f
+        val bx = w * mascot.x
+        val by = h * mascot.y - minSide * 0.04f
+        strokePaint.color = Color.argb(mascot.tintAlpha + 10, 56, 189, 248)
+        strokePaint.strokeWidth = density * 1.2f
+        val corner = boxSize * 0.28f
+        // 四个角
+        canvas.drawLine(bx - boxSize, by - boxSize, bx - boxSize + corner, by - boxSize, strokePaint)
+        canvas.drawLine(bx - boxSize, by - boxSize, bx - boxSize, by - boxSize + corner, strokePaint)
+        canvas.drawLine(bx + boxSize, by - boxSize, bx + boxSize - corner, by - boxSize, strokePaint)
+        canvas.drawLine(bx + boxSize, by - boxSize, bx + boxSize, by - boxSize + corner, strokePaint)
+        canvas.drawLine(bx - boxSize, by + boxSize, bx - boxSize + corner, by + boxSize, strokePaint)
+        canvas.drawLine(bx - boxSize, by + boxSize, bx - boxSize, by + boxSize - corner, strokePaint)
+        canvas.drawLine(bx + boxSize, by + boxSize, bx + boxSize - corner, by + boxSize, strokePaint)
+        canvas.drawLine(bx + boxSize, by + boxSize, bx + boxSize, by + boxSize - corner, strokePaint)
+
+        // 随机 Furry 角色
         drawMascot(canvas, w, h, minSide, density)
     }
 
@@ -202,59 +162,154 @@ class FurryBackgroundView @JvmOverloads constructor(
         val cy = h * mascot.y
         val s = minSide * mascot.scale
         val dir = if (mascot.flip) -1f else 1f
-        val alpha = mascot.tintAlpha
+        val a = mascot.tintAlpha
+
+        val white = Color.argb(a + 30, 226, 232, 240)
+        val blue = Color.argb(a + 16, 56, 189, 248)
+        val dark = Color.argb(a + 34, 30, 41, 59)
+        val line = Color.argb(a + 44, 56, 189, 248)
 
         // 身体
-        fillPaint.color = Color.argb(alpha, 56, 189, 248)
-        canvas.drawOval(RectF(cx - s * 0.75f, cy - s * 0.10f, cx + s * 0.75f, cy + s * 1.10f), fillPaint)
+        fillPaint.color = dark
+        canvas.drawRoundRect(
+            RectF(cx - s * 0.52f, cy + s * 0.28f, cx + s * 0.52f, cy + s * 1.05f),
+            s * 0.24f, s * 0.24f, fillPaint
+        )
 
-        // 头部
-        fillPaint.color = Color.argb(alpha + 10, 125, 211, 252)
-        canvas.drawOval(RectF(cx - s * 0.70f, cy - s * 1.00f, cx + s * 0.70f, cy + s * 0.10f), fillPaint)
+        // 手臂
+        fillPaint.color = dark
+        canvas.drawRoundRect(
+            RectF(cx - s * 1.00f, cy + s * 0.38f, cx - s * 0.52f, cy + s * 0.82f),
+            s * 0.16f, s * 0.16f, fillPaint
+        )
+        canvas.drawRoundRect(
+            RectF(cx + s * 0.52f, cy + s * 0.38f, cx + s * 1.00f, cy + s * 0.82f),
+            s * 0.16f, s * 0.16f, fillPaint
+        )
 
-        // 耳朵
+        // 爪子
+        fillPaint.color = Color.argb(a + 30, 148, 120, 100)
+        canvas.drawCircle(cx - s * 1.02f, cy + s * 0.86f, s * 0.16f, fillPaint)
+        canvas.drawCircle(cx + s * 1.02f, cy + s * 0.86f, s * 0.16f, fillPaint)
+
+        // 尾巴
+        strokePaint.color = blue
+        strokePaint.strokeWidth = s * 0.18f
+        val tail = Path()
+        tail.moveTo(cx + s * 0.46f, cy + s * 0.86f)
+        tail.quadTo(cx + s * 1.24f * dir, cy + s * 0.72f, cx + s * 0.94f * dir, cy + s * 0.10f)
+        canvas.drawPath(tail, strokePaint)
+
+        // 双耳
+        fillPaint.color = dark
         val earL = Path()
-        earL.moveTo(cx - s * 0.55f, cy - s * 0.72f)
-        earL.lineTo(cx - s * 0.82f * dir, cy - s * 1.42f)
-        earL.lineTo(cx - s * 0.18f, cy - s * 0.92f)
+        earL.moveTo(cx - s * 0.62f, cy - s * 0.62f)
+        earL.lineTo(cx - s * (0.90f + mascot.earTilt), cy - s * 1.32f)
+        earL.lineTo(cx - s * 0.16f, cy - s * 0.86f)
         earL.close()
         canvas.drawPath(earL, fillPaint)
 
         val earR = Path()
-        earR.moveTo(cx + s * 0.55f, cy - s * 0.72f)
-        earR.lineTo(cx + s * 0.82f * dir, cy - s * 1.42f)
-        earR.lineTo(cx + s * 0.18f, cy - s * 0.92f)
+        earR.moveTo(cx + s * 0.62f, cy - s * 0.62f)
+        earR.lineTo(cx + s * (0.90f - mascot.earTilt), cy - s * 1.32f)
+        earR.lineTo(cx + s * 0.16f, cy - s * 0.86f)
         earR.close()
         canvas.drawPath(earR, fillPaint)
 
-        // 尾巴
-        strokePaint.color = Color.argb(alpha + 8, 56, 189, 248)
-        strokePaint.strokeWidth = s * 0.20f
-        val tail = Path()
-        tail.moveTo(cx + s * 0.60f, cy + s * 0.60f)
-        tail.quadTo(
-            cx + s * 1.35f * dir, cy + s * 0.20f,
-            cx + s * 1.00f * dir, cy - s * 0.55f
-        )
-        canvas.drawPath(tail, strokePaint)
+        // 内耳蓝
+        fillPaint.color = blue
+        val earLi = Path()
+        earLi.moveTo(cx - s * 0.56f, cy - s * 0.70f)
+        earLi.lineTo(cx - s * 0.74f, cy - s * 1.14f)
+        earLi.lineTo(cx - s * 0.34f, cy - s * 0.86f)
+        earLi.close()
+        canvas.drawPath(earLi, fillPaint)
+
+        val earRi = Path()
+        earRi.moveTo(cx + s * 0.56f, cy - s * 0.70f)
+        earRi.lineTo(cx + s * 0.74f, cy - s * 1.14f)
+        earRi.lineTo(cx + s * 0.34f, cy - s * 0.86f)
+        earRi.close()
+        canvas.drawPath(earRi, fillPaint)
+
+        // 头部（浅色脸）
+        fillPaint.color = white
+        val head = Path()
+        head.moveTo(cx - s * 0.78f, cy - s * 0.48f)
+        head.quadTo(cx - s * 0.88f, cy + s * 0.30f, cx, cy + s * 0.46f)
+        head.quadTo(cx + s * 0.88f, cy + s * 0.30f, cx + s * 0.78f, cy - s * 0.48f)
+        head.quadTo(cx, cy - s * 0.92f, cx - s * 0.78f, cy - s * 0.48f)
+        head.close()
+        canvas.drawPath(head, fillPaint)
+        strokePaint.color = line
+        strokePaint.strokeWidth = density * 1.2f
+        canvas.drawPath(head, strokePaint)
+
+        // 头顶蓝色毛发
+        fillPaint.color = blue
+        val topFur = Path()
+        topFur.moveTo(cx - s * 0.66f, cy - s * 0.52f)
+        topFur.quadTo(cx - s * 0.30f, cy - s * 0.92f, cx, cy - s * 0.88f)
+        topFur.quadTo(cx + s * 0.30f, cy - s * 0.92f, cx + s * 0.66f, cy - s * 0.52f)
+        topFur.quadTo(cx + s * 0.30f, cy - s * 0.62f, cx, cy - s * 0.60f)
+        topFur.quadTo(cx - s * 0.30f, cy - s * 0.62f, cx - s * 0.66f, cy - s * 0.52f)
+        topFur.close()
+        canvas.drawPath(topFur, fillPaint)
+
+        // 护目镜
+        if (mascot.gogglesOn) {
+            fillPaint.color = Color.argb(a + 40, 11, 18, 32)
+            canvas.drawRoundRect(
+                RectF(cx - s * 0.72f, cy - s * 0.42f, cx - s * 0.06f, cy - s * 0.18f),
+                s * 0.14f, s * 0.14f, fillPaint
+            )
+            canvas.drawRoundRect(
+                RectF(cx + s * 0.06f, cy - s * 0.42f, cx + s * 0.72f, cy - s * 0.18f),
+                s * 0.14f, s * 0.14f, fillPaint
+            )
+            strokePaint.color = line
+            strokePaint.strokeWidth = density * 1.0f
+            canvas.drawRoundRect(
+                RectF(cx - s * 0.72f, cy - s * 0.42f, cx - s * 0.06f, cy - s * 0.18f),
+                s * 0.14f, s * 0.14f, strokePaint
+            )
+            canvas.drawRoundRect(
+                RectF(cx + s * 0.06f, cy - s * 0.42f, cx + s * 0.72f, cy - s * 0.18f),
+                s * 0.14f, s * 0.14f, strokePaint
+            )
+            canvas.drawLine(cx - s * 0.06f, cy - s * 0.30f, cx + s * 0.06f, cy - s * 0.30f, strokePaint)
+        }
 
         // 眼睛
-        val eye = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(alpha + 40, 7, 16, 31)
-            style = Paint.Style.FILL
-        }
-        canvas.drawCircle(cx - s * 0.28f, cy - s * 0.42f, s * 0.10f, eye)
-        canvas.drawCircle(cx + s * 0.28f, cy - s * 0.42f, s * 0.10f, eye)
+        fillPaint.color = Color.argb(a + 50, 125, 211, 252)
+        canvas.drawCircle(cx - s * 0.30f, cy - s * 0.02f, s * 0.12f, fillPaint)
+        canvas.drawCircle(cx + s * 0.30f, cy - s * 0.02f, s * 0.12f, fillPaint)
+        fillPaint.color = Color.argb(a + 60, 7, 16, 31)
+        canvas.drawCircle(cx - s * 0.30f, cy, s * 0.06f, fillPaint)
+        canvas.drawCircle(cx + s * 0.30f, cy, s * 0.06f, fillPaint)
 
-        // 高光
-        fillPaint.color = Color.argb(alpha + 60, 226, 232, 240)
-        canvas.drawCircle(cx - s * 0.32f, cy - s * 0.46f, s * 0.035f, fillPaint)
-        canvas.drawCircle(cx + s * 0.24f, cy - s * 0.46f, s * 0.035f, fillPaint)
+        // 鼻子
+        fillPaint.color = blue
+        val nose = Path()
+        nose.moveTo(cx - s * 0.07f, cy + s * 0.16f)
+        nose.lineTo(cx + s * 0.07f, cy + s * 0.16f)
+        nose.lineTo(cx, cy + s * 0.24f)
+        nose.close()
+        canvas.drawPath(nose, fillPaint)
 
-        // 轮廓描边
-        strokePaint.color = Color.argb(alpha + 30, 56, 189, 248)
-        strokePaint.strokeWidth = density * 1.4f
-        canvas.drawOval(RectF(cx - s * 0.70f, cy - s * 1.00f, cx + s * 0.70f, cy + s * 0.10f), strokePaint)
-        canvas.drawOval(RectF(cx - s * 0.75f, cy - s * 0.10f, cx + s * 0.75f, cy + s * 1.10f), strokePaint)
+        // 围巾
+        fillPaint.color = Color.argb(a + 28, Color.red(mascot.scarfColor), Color.green(mascot.scarfColor), Color.blue(mascot.scarfColor))
+        canvas.drawRoundRect(
+            RectF(cx - s * 0.60f, cy + s * 0.40f, cx + s * 0.60f, cy + s * 0.58f),
+            s * 0.10f, s * 0.10f, fillPaint
+        )
+        // 围巾飘带
+        val scarfTail = Path()
+        scarfTail.moveTo(cx - s * 0.58f, cy + s * 0.46f)
+        scarfTail.quadTo(cx - s * 0.95f, cy + s * 0.52f, cx - s * 0.86f, cy + s * 0.92f)
+        scarfTail.lineTo(cx - s * 0.70f, cy + s * 0.88f)
+        scarfTail.quadTo(cx - s * 0.76f, cy + s * 0.60f, cx - s * 0.50f, cy + s * 0.54f)
+        scarfTail.close()
+        canvas.drawPath(scarfTail, fillPaint)
     }
 }

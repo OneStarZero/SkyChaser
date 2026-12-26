@@ -53,9 +53,9 @@ class FloatMenuView(private val context: Context) {
         baseX = UiKit.dp(context, 14f)
         baseY = UiKit.dp(context, 86f)
 
-        val panelWidth = min((dm.widthPixels * 0.54f).toInt(), UiKit.dp(context, 196f))
-        val settingsWidth = min((dm.widthPixels * 0.56f).toInt(), UiKit.dp(context, 204f))
-        val maxScrollHeight = min((dm.heightPixels * 0.34f).toInt(), UiKit.dp(context, 220f))
+        val panelWidth = min((dm.widthPixels * 0.58f).toInt(), UiKit.dp(context, 210f))
+        val settingsWidth = min((dm.widthPixels * 0.64f).toInt(), UiKit.dp(context, 236f))
+        val maxScrollHeight = min((dm.heightPixels * 0.40f).toInt(), UiKit.dp(context, 260f))
 
         val container = FrameLayout(context).apply {
             setBackgroundColor(0x00000000)
@@ -67,11 +67,11 @@ class FloatMenuView(private val context: Context) {
                 setColor(Theme.BG_ELEVATED)
                 setStroke(UiKit.dp(context, 1.2f), Theme.ACCENT_ICE)
             }
-            val size = UiKit.dp(context, 44f)
+            val size = UiKit.dp(context, 48f)
             layoutParams = FrameLayout.LayoutParams(size, size)
             addView(
                 IconView(context, IconView.Kind.FURRY_HEAD, Theme.ACCENT_ICE),
-                FrameLayout.LayoutParams(UiKit.dp(context, 28f), UiKit.dp(context, 28f), Gravity.CENTER)
+                FrameLayout.LayoutParams(UiKit.dp(context, 34f), UiKit.dp(context, 34f), Gravity.CENTER)
             )
         }
         ball = ballView
@@ -107,9 +107,11 @@ class FloatMenuView(private val context: Context) {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 26f), UiKit.dp(context, 26f))
             setOnClickListener {
-                panel.visibility = View.GONE
-                settingsPanel?.visibility = View.GONE
-                ballView.visibility = View.VISIBLE
+                UiKit.animateOutAndHide(panel, context, 150L) {
+                    settingsPanel?.visibility = View.GONE
+                    ballView.visibility = View.VISIBLE
+                    UiKit.animateIn(ballView, context, 180L)
+                }
             }
         }
         mainHeader.addView(mainTitle)
@@ -208,9 +210,11 @@ class FloatMenuView(private val context: Context) {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 26f), UiKit.dp(context, 26f))
             setOnClickListener {
-                settingsRoot.visibility = View.GONE
-                panel.visibility = View.GONE
-                ballView.visibility = View.VISIBLE
+                UiKit.animateOutAndHide(settingsRoot, context, 150L) {
+                    panel.visibility = View.GONE
+                    ballView.visibility = View.VISIBLE
+                    UiKit.animateIn(ballView, context, 180L)
+                }
             }
         }
         settingsHeader.addView(backBtn)
@@ -269,11 +273,12 @@ class FloatMenuView(private val context: Context) {
         attachHeaderDrag(settingsHeader, params)
 
         ballView.setOnClickListener {
-            ballView.visibility = View.GONE
-            panel.visibility = View.VISIBLE
-            settingsRoot.visibility = View.GONE
-            UiKit.animateIn(panel, context)
-            constrainWindow(panel)
+            UiKit.animateOutAndHide(ballView, context, 120L) {
+                panel.visibility = View.VISIBLE
+                settingsRoot.visibility = View.GONE
+                UiKit.animateIn(panel, context, 180L)
+                constrainWindow(panel)
+            }
         }
 
         updateCaptureState(OverlaySettings.drawMaster, null)
@@ -341,7 +346,7 @@ class FloatMenuView(private val context: Context) {
         val scroll = settingsScroll ?: return
         val inner = settingsInner ?: return
         val dm = context.resources.displayMetrics
-        val maxH = min((dm.heightPixels * 0.34f).toInt(), UiKit.dp(context, 220f))
+        val maxH = min((dm.heightPixels * 0.40f).toInt(), UiKit.dp(context, 260f))
 
         inner.post {
             val measured = inner.measuredHeight
@@ -362,25 +367,8 @@ class FloatMenuView(private val context: Context) {
     private fun buildSettingsContent(inner: LinearLayout) {
         inner.addView(UiKit.buildToggleRow(
             context = context,
-            title = "是否开启采集",
-            compact = true,
-            detail = "控制屏幕捕获与识别管线启停。开启后使用 30FPS 采集画面，实时检测目标并绘制。关闭后立即停止采集、清空画面上的框与射线。",
-            getter = { OverlaySettings.drawMaster },
-            onChanged = { checked ->
-                OverlaySettings.drawMaster = checked
-                if (checked) SkyChaserService.enableCapture(context) else SkyChaserService.disableCapture(context)
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(context)
-                AppLogger.i("FloatMenuView", "设置采集开关 -> $checked")
-                updateCaptureState(checked, null)
-            }
-        ))
-
-        inner.addView(UiKit.buildToggleRow(
-            context = context,
             title = "绘制边界框",
             compact = true,
-            detail = "是否在检测到的目标外绘制彩色矩形框及类别标题栏。",
             getter = { OverlaySettings.drawBox },
             onChanged = {
                 OverlaySettings.drawBox = it
@@ -393,7 +381,6 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "绘制射线",
             compact = true,
-            detail = "是否从屏幕顶部正中向主目标绘制追踪射线，帮助快速定位最近或置信度最高的目标。",
             getter = { OverlaySettings.drawRay },
             onChanged = {
                 OverlaySettings.drawRay = it
@@ -406,7 +393,6 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "显示名称",
             compact = true,
-            detail = "是否在标题栏显示目标类别名称，例如“红蜡烛”“光之子”。",
             getter = { OverlaySettings.drawName },
             onChanged = {
                 OverlaySettings.drawName = it
@@ -419,7 +405,6 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "显示状态",
             compact = true,
-            detail = "是否在标题栏显示状态，例如蜡烛的“已点燃/未点燃/已收集”、金人的“可收集”。",
             getter = { OverlaySettings.drawStatus },
             onChanged = {
                 OverlaySettings.drawStatus = it
@@ -499,7 +484,6 @@ class FloatMenuView(private val context: Context) {
             max = 0.5f,
             current = OverlaySettings.anchorYRatio,
             compact = true,
-            detail = "射线起点的纵向位置，以屏幕高度比例表示。0 表示紧贴状态栏下方，增大后射线起点下移。",
             format = { String.format("%.2f", it) },
             onChange = {
                 OverlaySettings.anchorYRatio = it
@@ -515,7 +499,6 @@ class FloatMenuView(private val context: Context) {
             max = 30f,
             current = OverlaySettings.maxObjects.toFloat(),
             compact = true,
-            detail = "同一帧最多保留并绘制多少个目标，按置信度从高到低截取。减少可降低绘制开销并避免画面拥挤。",
             format = { it.roundToInt().toString() },
             onChange = {
                 OverlaySettings.maxObjects = it.roundToInt().coerceIn(1, 30)
@@ -531,7 +514,6 @@ class FloatMenuView(private val context: Context) {
             max = 1.0f,
             current = OverlaySettings.panelAlpha,
             compact = true,
-            detail = "悬浮窗整体透明度。最低 75% 保证文字和开关可读。拖动后实时生效并保存。",
             format = { "${(it * 100).roundToInt()}%" },
             onChange = {
                 OverlaySettings.panelAlpha = it.coerceIn(0.75f, 1.0f)
@@ -554,7 +536,6 @@ class FloatMenuView(private val context: Context) {
                 context = context,
                 title = name,
                 compact = true,
-                detail = "是否检测并显示“$name”类别。关闭后该类不参与 NMS，也不会绘制。",
                 getter = {
                     if (idx in OverlaySettings.classEnabled.indices) OverlaySettings.classEnabled[idx] else true
                 },
@@ -573,16 +554,18 @@ class FloatMenuView(private val context: Context) {
         val p = mainPanel ?: return
         val s = settingsPanel ?: return
         if (show) {
-            p.visibility = View.GONE
-            s.visibility = View.VISIBLE
-            UiKit.animateIn(s, context)
-            measureSettingsScroll()
-            constrainWindow(s)
+            UiKit.animateOutAndHide(p, context, 140L) {
+                s.visibility = View.VISIBLE
+                UiKit.animateIn(s, context, 180L)
+                measureSettingsScroll()
+                constrainWindow(s)
+            }
         } else {
-            s.visibility = View.GONE
-            p.visibility = View.VISIBLE
-            UiKit.animateIn(p, context)
-            constrainWindow(p)
+            UiKit.animateOutAndHide(s, context, 140L) {
+                p.visibility = View.VISIBLE
+                UiKit.animateIn(p, context, 180L)
+                constrainWindow(p)
+            }
         }
     }
 

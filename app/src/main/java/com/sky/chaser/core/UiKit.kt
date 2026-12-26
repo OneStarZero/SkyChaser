@@ -61,20 +61,46 @@ object UiKit {
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(durationMs.coerceIn(80L, 280L))
+            .setDuration(durationMs.coerceIn(80L, 240L))
             .setInterpolator(DecelerateInterpolator())
             .start()
     }
 
+    fun animateOutAndHide(view: View, context: Context, durationMs: Long = 160L, onEnd: () -> Unit) {
+        if (!areAnimationsEnabled(context)) {
+            view.visibility = View.GONE
+            view.alpha = 1f
+            view.scaleX = 1f
+            view.scaleY = 1f
+            onEnd()
+            return
+        }
+        view.animate()
+            .alpha(0f)
+            .scaleX(0.94f)
+            .scaleY(0.94f)
+            .setDuration(durationMs.coerceIn(60L, 220L))
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                view.visibility = View.GONE
+                view.alpha = 1f
+                view.scaleX = 1f
+                view.scaleY = 1f
+                onEnd()
+            }
+            .start()
+    }
+
     fun pressScale(view: View) {
+        if (!areAnimationsEnabled(view.context)) return
         view.setOnTouchListener { v, e ->
             when (e.action) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70L).start()
+                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70L).start()
                 }
                 android.view.MotionEvent.ACTION_UP,
                 android.view.MotionEvent.ACTION_CANCEL -> {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
                 }
             }
             false
@@ -163,23 +189,6 @@ object UiKit {
         }
         row.addView(label)
 
-        if (!detail.isNullOrBlank()) {
-            val detailBtn = TextView(context).apply {
-                text = "?"
-                setTextColor(Theme.ACCENT_ICE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(
-                    dp(context, if (compact) 18f else 22f),
-                    dp(context, if (compact) 18f else 22f)
-                )
-                setOnClickListener {
-                    showDetailDialog(context, title, detail)
-                }
-            }
-            row.addView(detailBtn)
-        }
-
         val trackW = dp(context, if (compact) 34f else 40f)
         val trackH = dp(context, if (compact) 18f else 22f)
         val knobD = dp(context, if (compact) 14f else 18f)
@@ -219,6 +228,11 @@ object UiKit {
             val next = !getter()
             onChanged(next)
             render(next)
+            if (areAnimationsEnabled(context)) {
+                track.animate().scaleX(0.92f).setDuration(70L).withEndAction {
+                    track.animate().scaleX(1f).setDuration(110L).start()
+                }.start()
+            }
         }
         return row
     }
@@ -262,11 +276,13 @@ object UiKit {
             val detailBtn = TextView(context).apply {
                 text = "?"
                 setTextColor(Theme.ACCENT_ICE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
                 gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
                 layoutParams = LinearLayout.LayoutParams(
-                    dp(context, if (compact) 18f else 22f),
-                    dp(context, if (compact) 18f else 22f)
+                    dp(context, if (compact) 24f else 26f),
+                    dp(context, if (compact) 24f else 26f)
                 ).apply {
                     marginEnd = dp(context, 4f)
                 }
