@@ -1,53 +1,185 @@
 package com.sky.chaser.core
+
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.view.View
 
-class IconView(context: Context, private val kind: Kind) : View(context) {
-    enum class Kind { PAW, GEAR, PLAY, PAUSE, CLOSE, RAY, BOX }
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Theme.ACCENT_ICE; style = Paint.Style.STROKE
-        strokeWidth = UiKit.dp(context, 2f).toFloat(); strokeCap = Paint.Cap.ROUND
+class IconView(
+    context: Context,
+    private val kind: Kind,
+    private val tintColor: Int = Theme.ACCENT_ICE
+) : View(context) {
+
+    enum class Kind {
+        PAW, EARS, TAIL, GEAR, PLAY, PAUSE, CLOSE, RAY, BOX, REFRESH, STAR, CHECK
     }
+
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = tintColor
+        style = Paint.Style.STROKE
+        strokeWidth = UiKit.dp(context, 2f).toFloat()
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = tintColor
+        style = Paint.Style.FILL
+    }
+
+    init {
+        UiKit.pressScale(this)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat(); val h = height.toFloat()
-        val cx = w / 2f; val cy = h / 2f; val r = minOf(w, h) * 0.28f
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = minOf(w, h) * 0.28f
+
         when (kind) {
             Kind.PAW -> {
-                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.ACCENT_ICE; style = Paint.Style.FILL }
-                canvas.drawOval(cx - r * 0.75f, cy - r * 0.2f, cx + r * 0.75f, cy + r * 0.85f, fill)
-                canvas.drawCircle(cx - r * 0.75f, cy - r * 0.65f, r * 0.32f, fill)
-                canvas.drawCircle(cx - r * 0.25f, cy - r * 0.95f, r * 0.32f, fill)
-                canvas.drawCircle(cx + r * 0.25f, cy - r * 0.95f, r * 0.32f, fill)
-                canvas.drawCircle(cx + r * 0.75f, cy - r * 0.65f, r * 0.32f, fill)
+                canvas.drawOval(
+                    RectF(cx - r * 0.78f, cy - r * 0.15f, cx + r * 0.78f, cy + r * 0.88f),
+                    fill
+                )
+                canvas.drawCircle(cx - r * 0.82f, cy - r * 0.52f, r * 0.30f, fill)
+                canvas.drawCircle(cx - r * 0.30f, cy - r * 0.88f, r * 0.30f, fill)
+                canvas.drawCircle(cx + r * 0.30f, cy - r * 0.88f, r * 0.30f, fill)
+                canvas.drawCircle(cx + r * 0.82f, cy - r * 0.52f, r * 0.30f, fill)
             }
+
+            Kind.EARS -> {
+                val p = Path()
+                p.moveTo(cx - r * 0.95f, cy - r * 0.10f)
+                p.lineTo(cx - r * 0.60f, cy - r * 1.05f)
+                p.lineTo(cx - r * 0.08f, cy - r * 0.45f)
+                p.lineTo(cx + r * 0.08f, cy - r * 0.45f)
+                p.lineTo(cx + r * 0.60f, cy - r * 1.05f)
+                p.lineTo(cx + r * 0.95f, cy - r * 0.10f)
+                p.quadTo(cx, cy + r * 0.95f, cx - r * 0.95f, cy - r * 0.10f)
+                p.close()
+                canvas.drawPath(p, stroke)
+
+                val inner = Path()
+                inner.moveTo(cx - r * 0.60f, cy - r * 0.22f)
+                inner.lineTo(cx - r * 0.45f, cy - r * 0.72f)
+                inner.lineTo(cx - r * 0.18f, cy - r * 0.38f)
+                inner.close()
+                canvas.drawPath(inner, fill)
+
+                val inner2 = Path()
+                inner2.moveTo(cx + r * 0.60f, cy - r * 0.22f)
+                inner2.lineTo(cx + r * 0.45f, cy - r * 0.72f)
+                inner2.lineTo(cx + r * 0.18f, cy - r * 0.38f)
+                inner2.close()
+                canvas.drawPath(inner2, fill)
+            }
+
+            Kind.TAIL -> {
+                val p = Path()
+                p.moveTo(cx - r * 0.85f, cy + r * 0.55f)
+                p.cubicTo(
+                    cx - r * 0.35f, cy - r * 0.75f,
+                    cx + r * 0.45f, cy + r * 0.90f,
+                    cx + r * 0.90f, cy - r * 0.35f
+                )
+                canvas.drawPath(p, stroke)
+                canvas.drawCircle(cx + r * 0.90f, cy - r * 0.35f, r * 0.24f, fill)
+            }
+
             Kind.GEAR -> {
-                canvas.drawCircle(cx, cy, r * 0.5f, paint)
+                canvas.drawCircle(cx, cy, r * 0.45f, stroke)
                 for (i in 0 until 8) {
                     val a = Math.toRadians(i * 45.0)
-                    canvas.drawLine(cx + (r * 0.7f * Math.cos(a)).toFloat(), cy + (r * 0.7f * Math.sin(a)).toFloat(),
-                        cx + (r * 1.15f * Math.cos(a)).toFloat(), cy + (r * 1.15f * Math.sin(a)).toFloat(), paint)
+                    val cos = kotlin.math.cos(a).toFloat()
+                    val sin = kotlin.math.sin(a).toFloat()
+                    canvas.drawLine(
+                        cx + r * 0.65f * cos, cy + r * 0.65f * sin,
+                        cx + r * 1.12f * cos, cy + r * 1.12f * sin,
+                        stroke
+                    )
                 }
             }
-            Kind.PAUSE -> {
-                canvas.drawLine(cx - r * 0.4f, cy - r * 0.7f, cx - r * 0.4f, cy + r * 0.7f, paint)
-                canvas.drawLine(cx + r * 0.4f, cy - r * 0.7f, cx + r * 0.4f, cy + r * 0.7f, paint)
-            }
+
             Kind.PLAY -> {
-                val p = Path(); p.moveTo(cx - r * 0.5f, cy - r * 0.8f); p.lineTo(cx + r * 0.8f, cy)
-                p.lineTo(cx - r * 0.5f, cy + r * 0.8f); p.close(); canvas.drawPath(p, paint)
+                val p = Path()
+                p.moveTo(cx - r * 0.45f, cy - r * 0.75f)
+                p.lineTo(cx + r * 0.80f, cy)
+                p.lineTo(cx - r * 0.45f, cy + r * 0.75f)
+                p.close()
+                canvas.drawPath(p, fill)
             }
+
+            Kind.PAUSE -> {
+                canvas.drawRoundRect(
+                    RectF(cx - r * 0.55f, cy - r * 0.75f, cx - r * 0.15f, cy + r * 0.75f),
+                    r * 0.1f, r * 0.1f, fill
+                )
+                canvas.drawRoundRect(
+                    RectF(cx + r * 0.15f, cy - r * 0.75f, cx + r * 0.55f, cy + r * 0.75f),
+                    r * 0.1f, r * 0.1f, fill
+                )
+            }
+
             Kind.CLOSE -> {
-                canvas.drawLine(cx - r * 0.6f, cy - r * 0.6f, cx + r * 0.6f, cy + r * 0.6f, paint)
-                canvas.drawLine(cx + r * 0.6f, cy - r * 0.6f, cx - r * 0.6f, cy + r * 0.6f, paint)
+                canvas.drawLine(cx - r * 0.55f, cy - r * 0.55f, cx + r * 0.55f, cy + r * 0.55f, stroke)
+                canvas.drawLine(cx + r * 0.55f, cy - r * 0.55f, cx - r * 0.55f, cy + r * 0.55f, stroke)
             }
+
             Kind.RAY -> {
-                canvas.drawLine(cx, cy - r, cx, cy + r, paint); canvas.drawCircle(cx, cy + r, r * 0.18f, paint)
+                canvas.drawLine(cx, cy - r * 1.05f, cx, cy + r * 0.65f, stroke)
+                canvas.drawCircle(cx, cy + r * 0.78f, r * 0.20f, fill)
+                canvas.drawLine(cx - r * 0.45f, cy - r * 0.35f, cx, cy - r * 0.72f, stroke)
+                canvas.drawLine(cx + r * 0.45f, cy - r * 0.35f, cx, cy - r * 0.72f, stroke)
             }
-            Kind.BOX -> canvas.drawRect(cx - r, cy - r * 0.7f, cx + r, cy + r * 0.7f, paint)
+
+            Kind.BOX -> {
+                canvas.drawRoundRect(
+                    RectF(cx - r * 0.85f, cy - r * 0.65f, cx + r * 0.85f, cy + r * 0.65f),
+                    r * 0.18f, r * 0.18f, stroke
+                )
+                canvas.drawLine(cx - r * 0.45f, cy - r * 0.65f, cx - r * 0.45f, cy - r * 1.0f, stroke)
+                canvas.drawLine(cx + r * 0.45f, cy - r * 0.65f, cx + r * 0.45f, cy - r * 1.0f, stroke)
+            }
+
+            Kind.REFRESH -> {
+                val rect = RectF(cx - r * 0.75f, cy - r * 0.75f, cx + r * 0.75f, cy + r * 0.75f)
+                canvas.drawArc(rect, -40f, 250f, false, stroke)
+                val tip = Path()
+                tip.moveTo(cx + r * 0.60f, cy - r * 0.80f)
+                tip.lineTo(cx + r * 0.95f, cy - r * 0.40f)
+                tip.lineTo(cx + r * 0.42f, cy - r * 0.32f)
+                tip.close()
+                canvas.drawPath(tip, fill)
+            }
+
+            Kind.STAR -> {
+                val p = Path()
+                for (i in 0 until 8) {
+                    val angle = Math.toRadians(-90.0 + i * 45.0)
+                    val rr = if (i % 2 == 0) r * 0.95f else r * 0.38f
+                    val x = cx + (kotlin.math.cos(angle) * rr).toFloat()
+                    val y = cy + (kotlin.math.sin(angle) * rr).toFloat()
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+                p.close()
+                canvas.drawPath(p, fill)
+            }
+
+            Kind.CHECK -> {
+                val p = Path()
+                p.moveTo(cx - r * 0.65f, cy + r * 0.05f)
+                p.lineTo(cx - r * 0.15f, cy + r * 0.55f)
+                p.lineTo(cx + r * 0.75f, cy - r * 0.55f)
+                canvas.drawPath(p, stroke)
+            }
         }
     }
 }

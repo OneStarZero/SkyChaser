@@ -16,13 +16,13 @@ import com.sky.chaser.core.UiKit
 class OverlayView(context: Context) : View(context) {
 
     private val tagColors = intArrayOf(
-        Color.parseColor("#64748B"),
-        Color.parseColor("#2DD4BF"),
-        Color.parseColor("#A3E635"),
-        Color.parseColor("#F87171"),
-        Color.parseColor("#38BDF8"),
-        Color.parseColor("#FBBF24"),
-        Color.parseColor("#E2E8F0")
+        Color.parseColor("#64748B"), // 小黑
+        Color.parseColor("#2DD4BF"), // 染料花/蝴蝶
+        Color.parseColor("#A3E635"), // 普通花
+        Color.parseColor("#F87171"), // 红蜡烛
+        Color.parseColor("#38BDF8"), // 光之子
+        Color.parseColor("#FBBF24"), // 白蜡烛
+        Color.parseColor("#E2E8F0")  // 金人
     )
 
     private val boxPaints = tagColors.map { c ->
@@ -36,7 +36,7 @@ class OverlayView(context: Context) : View(context) {
     private val mainBoxPaints = tagColors.map { c ->
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = UiKit.dp(context, 2.8f).toFloat()
+            strokeWidth = UiKit.dp(context, 2.7f).toFloat()
             color = c
         }
     }
@@ -45,7 +45,7 @@ class OverlayView(context: Context) : View(context) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = c
-            alpha = 220
+            alpha = 235
         }
     }
 
@@ -77,6 +77,10 @@ class OverlayView(context: Context) : View(context) {
         postInvalidateOnAnimation()
     }
 
+    fun refresh() {
+        postInvalidateOnAnimation()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!OverlaySettings.drawMaster) return
@@ -87,14 +91,19 @@ class OverlayView(context: Context) : View(context) {
         val vh = height.toFloat()
         if (vw <= 0f || vh <= 0f) return
 
-        if (OverlaySettings.drawRay) main?.let { drawRay(canvas, it, vw, vh) }
+        if (OverlaySettings.drawRay) {
+            main?.let { drawRay(canvas, it, vw, vh) }
+        }
 
         val mainId = main?.id
         val pad = UiKit.dp(context, 3f).toFloat()
         val tagHeight = UiKit.dp(context, 18f).toFloat()
+        val safeTop = SafeArea.top(context).toFloat()
 
         list.forEach { obj ->
-            if (!OverlaySettings.classEnabled.getOrElse(obj.classId) { true }) return@forEach
+            if (obj.classId < 0 || obj.classId >= OverlaySettings.classEnabled.size) return@forEach
+            if (!OverlaySettings.classEnabled[obj.classId]) return@forEach
+
             val colorIdx = obj.classId.coerceIn(0, tagColors.size - 1)
             val rect = RectF(
                 obj.bbox.left * vw,
@@ -122,7 +131,8 @@ class OverlayView(context: Context) : View(context) {
                 var tagLeft = rect.left
                 if (tagLeft + tagWidth > vw) tagLeft = (vw - tagWidth).coerceAtLeast(0f)
                 var tagTop = rect.top - tagHeight - pad
-                if (tagTop < SafeArea.top(context).toFloat()) tagTop = rect.top + pad
+                if (tagTop < safeTop) tagTop = rect.top + pad
+
                 val tagRect = RectF(tagLeft, tagTop, tagLeft + tagWidth, tagTop + tagHeight)
                 canvas.drawRoundRect(
                     tagRect,
@@ -135,7 +145,12 @@ class OverlayView(context: Context) : View(context) {
             }
 
             if (OverlaySettings.drawId) {
-                canvas.drawText("#${obj.id}", rect.left, rect.bottom + UiKit.dp(context, 12f), subTextPaint)
+                canvas.drawText(
+                    "#${obj.id}",
+                    rect.left,
+                    rect.bottom + UiKit.dp(context, 12f),
+                    subTextPaint
+                )
             }
         }
     }
@@ -145,6 +160,7 @@ class OverlayView(context: Context) : View(context) {
         val anchorY = SafeArea.top(context).toFloat() + vh * OverlaySettings.anchorYRatio
         val tx = target.centerX * vw
         val ty = target.centerY * vh
+
         rayPath.reset()
         rayPath.moveTo(anchorX, anchorY)
         rayPath.lineTo(tx, ty)

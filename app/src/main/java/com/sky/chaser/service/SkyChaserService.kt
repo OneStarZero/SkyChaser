@@ -18,32 +18,77 @@ import com.sky.chaser.capture.SimpleTracker
 import com.sky.chaser.capture.TfliteDetector
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.overlay.OverlayController
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class SkyChaserService : Service() {
 
     private var overlay: OverlayController? = null
     private var capture: ScreenCaptureManager? = null
     private val tracker = SimpleTracker()
-    private val main = Handler(Looper.getMainLooper())
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val detectExecutor = Executors.newSingleThreadExecutor()
     private val detector by lazy { TfliteDetector(this) }
+
+    private val pendingFrame = AtomicReference<CaptureFrame?>(null)
+    private val detecting = AtomicBoolean(false)
 
     private var active = false
     private var resultCode = 0
     private var resultData: Intent? = null
+    private var lastScaleApplied = 0.4f
+    private var tickerRunning = false
+
+    private val settingsListener: () -> Unit = {
+        val newScale = OverlaySettings.captureScale
+        if (kotlin.math.abs(newScale - lastScaleApplied) >= 0.015f) {
+            lastScaleApplied = newScale
+            capture?.requestScaleUpdate(newScale)
+        }
+        if (OverlaySettings.drawMaster && resultCode != 0 && resultData != null && !active) {
+            enableCaptureInternal()
+        }
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!tickerRunning) return
+            if (active && OverlaySettings.drawMaster) {
+                val predicted = tracker.predict(System.currentTimeMillis())
+                val main = predicted.maxByOrNull { it.confidence }
+                overlay?.submitResult(
+                    DetectionResult(
+                        frameIndex = 0L,
+                        timestampMs = System.currentTimeMillis(),
+                        objects = predicted,
+                        mainObject = main
+                    )
+                )
+            }
+            mainHandler.postDelayed(this, 33L)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         OverlaySettings.init(this)
+        lastScaleApplied = OverlaySettings.captureScale
+        OverlaySettings.addListener(settingsListener)
+
         createChannel()
         startForeground(NOTI_ID, buildNoti())
         overlay = OverlayController(this).also { it.attach() }
+
+        tickerRunning = true
+        mainHandler.post(ticker)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             when (intent?.action) {
-                ACTION_ENABLE -> enableCapture()
-                ACTION_DISABLE -> disableCapture()
+                ACTION_ENABLE -> enableCaptureInternal()
+                ACTION_DISABLE -> disableCaptureInternal()
                 ACTION_RESULT -> {
                     resultCode = intent.getIntExtra(EXTRA_CODE, 0)
                     resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -52,9 +97,14 @@ class SkyChaserService : Service() {
                         @Suppress("DEPRECATION")
                         intent.getParcelableExtra(EXTRA_DATA)
                     }
+                    // 默认开启采集：只要总开关为开且有授权数据，立刻开始采集
+                    if (OverlaySettings.drawMaster && resultCode != 0 && resultData != null) {
+                        enableCaptureInternal()
+                    }
                 }
                 ACTION_STOP -> {
-                    stopCapture()
+                    disableCaptureInternal()
+                    OverlaySettings.removeListener(settingsListener)
                     overlay?.detach()
                     overlay = null
                     stopSelf()
@@ -66,69 +116,103 @@ class SkyChaserService : Service() {
         return START_STICKY
     }
 
-    fun enableCapture() {
-        if (active) return
+    private fun enableCaptureInternal() {
+        if (active) {
+            overlay?.updateCaptureState(true, "采集: 运行中 · 30fps")
+            return
+        }
         val c = resultCode
         val d = resultData
         if (c == 0 || d == null) {
-            overlay?.updateCaptureState(false, "需先授权屏幕捕获")
+            overlay?.updateCaptureState(false, "需先在主界面授权屏幕捕获")
             return
         }
-        startCapture(c, d)
-    }
-
-    fun disableCapture() {
-        stopCapture()
-    }
-
-    private fun startCapture(code: Int, data: Intent) {
-        stopCaptureInternal()
         try {
-            val mgr = ScreenCaptureManager(this) { f -> onFrame(f) }
-            if (!mgr.start(code, data)) {
+            lastScaleApplied = OverlaySettings.captureScale
+            val mgr = ScreenCaptureManager(this) { frame -> onFrame(frame) }
+            if (!mgr.start(c, d)) {
                 overlay?.updateCaptureState(false, "启动采集失败")
                 return
             }
             capture = mgr
             active = true
-            overlay?.updateCaptureState(true, "采集: 运行中")
+            overlay?.updateCaptureState(true, "采集: 运行中 · 30fps")
         } catch (_: Throwable) {
             overlay?.updateCaptureState(false, "启动采集异常")
         }
     }
 
-    private fun stopCapture() {
-        stopCaptureInternal()
+    private fun disableCaptureInternal() {
+        active = false
+        pendingFrame.getAndSet(null)?.let { capture?.releaseFrameBitmap(it.bitmap) }
+        runCatching { capture?.stop() }
+        capture = null
+        tracker.clear()
         overlay?.updateCaptureState(false, "采集: 已关闭")
         overlay?.clearObjects()
     }
 
-    private fun stopCaptureInternal() {
-        runCatching { capture?.stop() }
-        capture = null
-        active = false
+    private fun onFrame(frame: CaptureFrame) {
+        if (!OverlaySettings.drawMaster || !active) {
+            capture?.releaseFrameBitmap(frame.bitmap)
+            return
+        }
+
+        val old = pendingFrame.getAndSet(frame)
+        if (old != null) {
+            capture?.releaseFrameBitmap(old.bitmap)
+        }
+
+        if (detecting.compareAndSet(false, true)) {
+            detectExecutor.execute { drainFrames() }
+        }
     }
 
-    private fun onFrame(frame: CaptureFrame) {
-        if (!OverlaySettings.drawMaster) return
+    private fun drainFrames() {
         try {
-            val raw = detector.detect(frame.bitmap, frame.frameIndex)
-            val tracked = tracker.update(raw)
-            val mainObj = tracked.maxByOrNull { it.confidence }
-            val status = "F${frame.frameIndex} 检测=${raw.size} 追踪=${tracked.size}"
-            main.post {
-                overlay?.submitResult(DetectionResult(frame.frameIndex, frame.timestampMs, tracked, mainObj))
-                overlay?.updateCaptureState(true, "运行中 | $status")
+            while (true) {
+                val frame = pendingFrame.getAndSet(null) ?: break
+                if (!active || !OverlaySettings.drawMaster) {
+                    capture?.releaseFrameBitmap(frame.bitmap)
+                    break
+                }
+                try {
+                    val raw = detector.detect(frame.bitmap, frame.frameIndex)
+                    val tracked = tracker.update(raw, frame.timestampMs)
+                    val mainObj = tracked.maxByOrNull { it.confidence }
+                    mainHandler.post {
+                        if (active && OverlaySettings.drawMaster) {
+                            overlay?.submitResult(
+                                DetectionResult(
+                                    frameIndex = frame.frameIndex,
+                                    timestampMs = frame.timestampMs,
+                                    objects = tracked,
+                                    mainObject = mainObj
+                                )
+                            )
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    capture?.releaseFrameBitmap(frame.bitmap)
+                }
             }
-        } catch (t: Throwable) {
-            main.post { overlay?.updateCaptureState(true, "识别异常: ${t.javaClass.simpleName}") }
+        } finally {
+            detecting.set(false)
+            if (pendingFrame.get() != null && detecting.compareAndSet(false, true)) {
+                detectExecutor.execute { drainFrames() }
+            }
         }
     }
 
     override fun onDestroy() {
-        stopCaptureInternal()
+        tickerRunning = false
+        mainHandler.removeCallbacks(ticker)
+        OverlaySettings.removeListener(settingsListener)
+        disableCaptureInternal()
         overlay?.detach()
         overlay = null
+        detectExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -175,7 +259,8 @@ class SkyChaserService : Service() {
         }
 
         fun enableCapture(c: Context) {
-            c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_ENABLE })
+            val i = Intent(c, SkyChaserService::class.java).apply { action = ACTION_ENABLE }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
         }
 
         fun disableCapture(c: Context) {

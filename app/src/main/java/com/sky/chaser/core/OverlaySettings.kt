@@ -2,34 +2,63 @@ package com.sky.chaser.core
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 
 object OverlaySettings {
 
     private const val PREFS = "sky_overlay_settings"
+    private const val KEY_SETTINGS_VERSION = "settings_version"
+    private const val CURRENT_SETTINGS_VERSION = 2
 
-    private fun prefs(c: Context): SharedPreferences =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var saveRunnable: Runnable? = null
 
-    var drawMaster = true
-    var drawBox = true
-    var drawRay = true
-    var drawName = true
-    var drawStatus = true
-    var drawId = true
+    @Volatile var drawMaster: Boolean = true
+    @Volatile var drawBox: Boolean = true
+    @Volatile var drawRay: Boolean = true
+    @Volatile var drawName: Boolean = true
+    @Volatile var drawStatus: Boolean = true
+    @Volatile var drawId: Boolean = true
 
-    var captureFps = 30
-    var captureScale = 0.5f
-    var confidence = 0.15f
-    var iou = 0.45f
-    var anchorYRatio = 0.0f
-    var maxObjects = 15
+    @Volatile var captureFps: Int = 30
+    @Volatile var captureScale: Float = 0.4f
+    @Volatile var confidence: Float = 0.18f
+    @Volatile var iou: Float = 0.45f
+    @Volatile var anchorYRatio: Float = 0.0f
+    @Volatile var maxObjects: Int = 15
+    @Volatile var panelAlpha: Float = 0.88f
 
     val classEnabled = BooleanArray(7) { true }
 
     private val listeners = mutableListOf<() -> Unit>()
 
+    private fun prefs(c: Context): SharedPreferences =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     fun init(c: Context) {
         val p = prefs(c)
+        val version = p.getInt(KEY_SETTINGS_VERSION, 1)
+
+        if (version < CURRENT_SETTINGS_VERSION) {
+            drawMaster = true
+            drawBox = true
+            drawRay = true
+            drawName = true
+            drawStatus = true
+            drawId = true
+            captureFps = 30
+            captureScale = 0.4f
+            confidence = 0.18f
+            iou = 0.45f
+            anchorYRatio = 0.0f
+            maxObjects = 15
+            panelAlpha = 0.88f
+            for (i in classEnabled.indices) classEnabled[i] = true
+            saveNow(c)
+            return
+        }
+
         drawMaster = p.getBoolean("draw_master", true)
         drawBox = p.getBoolean("draw_box", true)
         drawRay = p.getBoolean("draw_ray", true)
@@ -37,20 +66,22 @@ object OverlaySettings {
         drawStatus = p.getBoolean("draw_status", true)
         drawId = p.getBoolean("draw_id", true)
 
-        captureFps = p.getInt("capture_fps", 30)
-        captureScale = p.getFloat("capture_scale", 0.5f)
-        confidence = p.getFloat("confidence", 0.15f)
-        iou = p.getFloat("iou", 0.45f)
-        anchorYRatio = p.getFloat("anchor_y_ratio", 0.0f)
-        maxObjects = p.getInt("max_objects", 15)
+        captureFps = p.getInt("capture_fps", 30).coerceIn(1, 30)
+        captureScale = p.getFloat("capture_scale", 0.4f).coerceIn(0.2f, 1.0f)
+        confidence = p.getFloat("confidence", 0.18f).coerceIn(0.05f, 0.90f)
+        iou = p.getFloat("iou", 0.45f).coerceIn(0.10f, 0.90f)
+        anchorYRatio = p.getFloat("anchor_y_ratio", 0.0f).coerceIn(0f, 0.5f)
+        maxObjects = p.getInt("max_objects", 15).coerceIn(1, 30)
+        panelAlpha = p.getFloat("panel_alpha", 0.88f).coerceIn(0.60f, 1.0f)
 
         for (i in classEnabled.indices) {
             classEnabled[i] = p.getBoolean("cls_$i", true)
         }
     }
 
-    fun save(c: Context) {
+    fun saveNow(c: Context) {
         prefs(c).edit()
+            .putInt(KEY_SETTINGS_VERSION, CURRENT_SETTINGS_VERSION)
             .putBoolean("draw_master", drawMaster)
             .putBoolean("draw_box", drawBox)
             .putBoolean("draw_ray", drawRay)
@@ -63,12 +94,20 @@ object OverlaySettings {
             .putFloat("iou", iou)
             .putFloat("anchor_y_ratio", anchorYRatio)
             .putInt("max_objects", maxObjects)
+            .putFloat("panel_alpha", panelAlpha)
             .apply()
 
         for (i in classEnabled.indices) {
             prefs(c).edit().putBoolean("cls_$i", classEnabled[i]).apply()
         }
-        notifyChanged()
+    }
+
+    fun saveAsync(c: Context) {
+        saveRunnable?.let { mainHandler.removeCallbacks(it) }
+        val app = c.applicationContext
+        val r = Runnable { saveNow(app) }
+        saveRunnable = r
+        mainHandler.postDelayed(r, 220L)
     }
 
     fun addListener(l: () -> Unit) {
@@ -80,6 +119,9 @@ object OverlaySettings {
     }
 
     fun notifyChanged() {
-        listeners.toList().forEach { it() }
+        val copy = listeners.toList()
+        mainHandler.post {
+            copy.forEach { it() }
+        }
     }
 }

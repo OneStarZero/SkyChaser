@@ -6,13 +6,15 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
-import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.sky.chaser.BuildConfig
+import com.sky.chaser.core.FurryBackgroundView
+import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.SafeArea
 import com.sky.chaser.core.Theme
 import com.sky.chaser.core.UiKit
@@ -21,6 +23,7 @@ import com.sky.chaser.service.SkyChaserService
 import com.sky.chaser.update.UpdateChecker
 import com.sky.chaser.update.UpdateResult
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -29,7 +32,23 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OverlaySettings.init(this)
         window.decorView.setBackgroundColor(Theme.BG_DEEP)
+
+        val rootFrame = FrameLayout(this)
+        rootFrame.addView(FurryBackgroundView(this), FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            fadeScrollbars = false
+            scrollBarStyle = ScrollView.SCROLLBARS_INSIDE_INSET
+            verticalScrollbarThumbDrawable = UiKit.roundedBg(
+                Theme.ACCENT_ICE, UiKit.dp(this@SettingsActivity, 2f).toFloat(), Theme.ACCENT_LIGHT, 0
+            )
+            setBackgroundColor(0x00000000)
+        }
 
         container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -37,18 +56,20 @@ class SettingsActivity : AppCompatActivity() {
                 UiKit.dp(this@SettingsActivity, 20f),
                 SafeArea.top(this@SettingsActivity) + UiKit.dp(this@SettingsActivity, 20f),
                 UiKit.dp(this@SettingsActivity, 20f),
-                SafeArea.bottom(this@SettingsActivity) + UiKit.dp(this@SettingsActivity, 20f)
+                SafeArea.bottom(this@SettingsActivity) + UiKit.dp(this@SettingsActivity, 28f)
             )
         }
 
         container.addView(UiKit.title(this, "设置"))
         container.addView(UiKit.body(this, "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"))
-        container.addView(UiKit.section(this, "权限管理"))
 
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(Theme.BG_DEEP)
-            addView(container)
-        })
+        scroll.addView(container)
+        rootFrame.addView(scroll, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(rootFrame)
+
+        UiKit.animateIn(container, this, 180L)
     }
 
     override fun onResume() {
@@ -57,13 +78,121 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        while (container.childCount > 3) container.removeViewAt(3)
+        // 保留顶部 title + version
+        while (container.childCount > 2) container.removeViewAt(2)
 
+        // 实时识别与采集设置
+        val liveCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f), UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f))
+            background = UiKit.roundedBg(Theme.BG_SURFACE, UiKit.dp(this@SettingsActivity, Theme.R12).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(this@SettingsActivity, 1f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = UiKit.dp(this@SettingsActivity, 18f)
+            }
+        }
+        liveCard.addView(TextView(this).apply {
+            text = "实时识别设置"
+            setTextColor(Theme.ACCENT_ICE)
+            textSize = 14f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        })
+
+        liveCard.addView(UiKit.buildToggleRow(
+            context = this,
+            title = "总开关（采集+绘制）",
+            compact = false,
+            getter = { OverlaySettings.drawMaster },
+            onChanged = { checked ->
+                OverlaySettings.drawMaster = checked
+                if (checked) SkyChaserService.enableCapture(this) else SkyChaserService.disableCapture(this)
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(this)
+            }
+        ))
+
+        liveCard.addView(UiKit.buildSliderRow(
+            context = this,
+            title = "采集帧率",
+            min = 1f,
+            max = 30f,
+            current = OverlaySettings.captureFps.toFloat(),
+            compact = false,
+            format = { "${it.roundToInt()} fps" },
+            onChange = {
+                OverlaySettings.captureFps = it.roundToInt().coerceIn(1, 30)
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(this)
+            }
+        ))
+
+        liveCard.addView(UiKit.buildSliderRow(
+            context = this,
+            title = "采集缩放",
+            min = 0.2f,
+            max = 1.0f,
+            current = OverlaySettings.captureScale,
+            compact = false,
+            format = { String.format("%.2f", it) },
+            onChange = {
+                OverlaySettings.captureScale = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(this)
+            }
+        ))
+
+        liveCard.addView(UiKit.buildSliderRow(
+            context = this,
+            title = "置信度阈值",
+            min = 0.05f,
+            max = 0.90f,
+            current = OverlaySettings.confidence,
+            compact = false,
+            format = { String.format("%.2f", it) },
+            onChange = {
+                OverlaySettings.confidence = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(this)
+            }
+        ))
+
+        liveCard.addView(UiKit.buildSliderRow(
+            context = this,
+            title = "IOU 阈值",
+            min = 0.10f,
+            max = 0.90f,
+            current = OverlaySettings.iou,
+            compact = false,
+            format = { String.format("%.2f", it) },
+            onChange = {
+                OverlaySettings.iou = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(this)
+            }
+        ))
+
+        liveCard.addView(UiKit.buildSliderRow(
+            context = this,
+            title = "面板不透明度",
+            min = 0.60f,
+            max = 1.0f,
+            current = OverlaySettings.panelAlpha,
+            compact = false,
+            format = { "${(it * 100).roundToInt()}%" },
+            onChange = {
+                OverlaySettings.panelAlpha = it.coerceIn(0.60f, 1.0f)
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(this)
+            }
+        ))
+        container.addView(liveCard)
+
+        // 权限管理
+        container.addView(UiKit.section(this, "权限管理"))
         val snap = PermissionChecker.snapshot(this)
         snap.toItems().forEach { item ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, UiKit.dp(this@SettingsActivity, 12f), 0, UiKit.dp(this@SettingsActivity, 12f))
+                setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, UiKit.dp(this@SettingsActivity, 10f))
                 setOnClickListener {
                     when (item.key) {
                         PermissionChecker.KEY_OVERLAY -> PermissionChecker.openOverlaySettings(this@SettingsActivity)
@@ -78,7 +207,7 @@ class SettingsActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = item.title
                 setTextColor(Theme.TEXT_PRIMARY)
-                textSize = 15f
+                textSize = 14f
             })
             row.addView(TextView(this).apply {
                 text = item.desc
@@ -160,6 +289,7 @@ class SettingsActivity : AppCompatActivity() {
                         updateStatus.setTextColor(Theme.SUCCESS)
                     }
                 }
+
                 is UpdateResult.Error -> {
                     updateStatus.text = res.message
                     updateStatus.setTextColor(Theme.ERROR)

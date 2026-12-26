@@ -9,9 +9,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
@@ -19,6 +19,7 @@ import com.sky.chaser.core.Theme
 import com.sky.chaser.core.UiKit
 import com.sky.chaser.service.SkyChaserService
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class FloatMenuView(private val context: Context) {
@@ -28,96 +29,127 @@ class FloatMenuView(private val context: Context) {
     private var ball: View? = null
     private var mainPanel: LinearLayout? = null
     private var settingsPanel: LinearLayout? = null
+    private var settingsScroll: ScrollView? = null
+    private var settingsInner: LinearLayout? = null
     private var status: TextView? = null
     private var lp: WindowManager.LayoutParams? = null
 
     private val classNames = arrayOf("小黑", "染料花", "普通花", "红蜡烛", "光之子", "白蜡烛", "金人")
+    private var baseX = 16
+    private var baseY = 96
 
     fun attach() {
         if (root != null) return
         OverlaySettings.init(context)
 
-        val container = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val dm = context.resources.displayMetrics
+        baseX = UiKit.dp(context, 14f)
+        baseY = UiKit.dp(context, 86f)
+
+        val panelWidth = min((dm.widthPixels * 0.54f).toInt(), UiKit.dp(context, 196f))
+        val settingsWidth = min((dm.widthPixels * 0.56f).toInt(), UiKit.dp(context, 204f))
+        val maxScrollHeight = min((dm.heightPixels * 0.34f).toInt(), UiKit.dp(context, 220f))
+
+        val container = FrameLayout(context).apply {
+            setBackgroundColor(0x00000000)
+        }
 
         // 悬浮球
-        val ballView = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        val ballView = FrameLayout(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Theme.BG_ELEVATED)
-                setStroke(UiKit.dp(context, 1f), Theme.ACCENT_ICE)
+                setStroke(UiKit.dp(context, 1.2f), Theme.ACCENT_ICE)
             }
-            val size = UiKit.dp(context, 48f)
-            layoutParams = LinearLayout.LayoutParams(size, size)
-            addView(IconView(context, IconView.Kind.PAW), LinearLayout.LayoutParams(UiKit.dp(context, 26f), UiKit.dp(context, 26f)))
+            val size = UiKit.dp(context, 44f)
+            layoutParams = FrameLayout.LayoutParams(size, size)
+            addView(IconView(context, IconView.Kind.PAW, Theme.ACCENT_ICE), FrameLayout.LayoutParams(
+                UiKit.dp(context, 24f), UiKit.dp(context, 24f), Gravity.CENTER
+            ))
         }
         ball = ballView
 
-        // 主面板
+        // 主面板（紧凑）
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 8f), UiKit.dp(context, 10f), UiKit.dp(context, 10f))
-            background = UiKit.roundedBg(Theme.BG_SURFACE, UiKit.dp(context, Theme.R12).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(context, 1f))
-            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 200f), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 7f), UiKit.dp(context, 10f), UiKit.dp(context, 9f))
+            background = UiKit.roundedBg(
+                Theme.BG_SURFACE,
+                UiKit.dp(context, Theme.R12).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, 1f)
+            )
+            layoutParams = FrameLayout.LayoutParams(panelWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
         }
 
-        val headerRow = LinearLayout(context).apply {
+        val mainHeader = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val title = TextView(context).apply {
+        val mainTitle = TextView(context).apply {
             text = "SkyChaser"
             setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val closeBtn = TextView(context).apply {
+        val closeMain = TextView(context).apply {
             text = "×"
             setTextColor(Theme.TEXT_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
-            val s = UiKit.dp(context, 28f)
-            layoutParams = LinearLayout.LayoutParams(s, s)
+            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 26f), UiKit.dp(context, 26f))
             setOnClickListener {
                 panel.visibility = View.GONE
                 settingsPanel?.visibility = View.GONE
                 ballView.visibility = View.VISIBLE
             }
         }
-        headerRow.addView(title)
-        headerRow.addView(closeBtn)
-        panel.addView(headerRow)
+        mainHeader.addView(mainTitle)
+        mainHeader.addView(closeMain)
+        panel.addView(mainHeader)
 
         status = TextView(context).apply {
-            text = "采集: 已关闭"
+            text = if (OverlaySettings.drawMaster) "采集: 待启动" else "采集: 已关闭"
             setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setPadding(0, UiKit.dp(context, 2f), 0, 0)
         }
         panel.addView(status)
 
-        val settingsBtn = UiKit.secondaryButton(context, "设置").apply {
+        val openSettingsBtn = TextView(context).apply {
+            text = "悬浮窗设置  ›"
+            setTextColor(Theme.ACCENT_ICE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            background = UiKit.roundedBg(
+                Theme.BG_ELEVATED,
+                UiKit.dp(context, Theme.R8).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, 1f)
+            )
+            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 6f))
             setOnClickListener { showSettings(true) }
         }
-        panel.addView(settingsBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 34f)
+        panel.addView(openSettingsBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 30f)
         ).apply {
-            topMargin = UiKit.dp(context, 8f)
+            topMargin = UiKit.dp(context, 6f)
         })
         mainPanel = panel
 
-        // 设置面板
-        val dm = context.resources.displayMetrics
-        val maxHeight = (dm.heightPixels * 0.55f).toInt()
-
+        // 设置面板（自适应紧凑 + 可见滚动条）
         val settingsRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 8f), UiKit.dp(context, 10f), UiKit.dp(context, 8f))
-            background = UiKit.roundedBg(Theme.BG_SURFACE, UiKit.dp(context, Theme.R12).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(context, 1f))
-            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 230f), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(UiKit.dp(context, 9f), UiKit.dp(context, 6f), UiKit.dp(context, 9f), UiKit.dp(context, 7f))
+            background = UiKit.roundedBg(
+                Theme.BG_SURFACE,
+                UiKit.dp(context, Theme.R12).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, 1f)
+            )
+            layoutParams = FrameLayout.LayoutParams(settingsWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
         }
 
@@ -125,55 +157,59 @@ class FloatMenuView(private val context: Context) {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val backBtn = TextView(context).apply {
+            text = "‹ 主面板"
+            setTextColor(Theme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, UiKit.dp(context, 4f), UiKit.dp(context, 6f), UiKit.dp(context, 4f))
+            setOnClickListener { showSettings(false) }
+        }
         val sTitle = TextView(context).apply {
-            text = "悬浮窗设置"
+            text = "设置"
             setTextColor(Theme.TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val sClose = TextView(context).apply {
+        val closeSettings = TextView(context).apply {
             text = "×"
             setTextColor(Theme.TEXT_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
-            val s = UiKit.dp(context, 26f)
-            layoutParams = LinearLayout.LayoutParams(s, s)
+            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 26f), UiKit.dp(context, 26f))
             setOnClickListener {
                 settingsRoot.visibility = View.GONE
-                panel.visibility = View.VISIBLE
+                panel.visibility = View.GONE
+                ballView.visibility = View.VISIBLE
             }
         }
+        settingsHeader.addView(backBtn)
         settingsHeader.addView(sTitle)
-        settingsHeader.addView(sClose)
+        settingsHeader.addView(closeSettings)
         settingsRoot.addView(settingsHeader)
 
-        val inner = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val inner = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiKit.dp(context, 2f), UiKit.dp(context, 2f), UiKit.dp(context, 2f), UiKit.dp(context, 4f))
+        }
         buildSettingsContent(inner)
+        settingsInner = inner
 
         val scroll = ScrollView(context).apply {
-            isFillViewport = true
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            fadeScrollbars = false
+            scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
+            overScrollMode = View.OVER_SCROLL_NEVER
+            verticalScrollbarThumbDrawable = UiKit.roundedBg(Theme.ACCENT_ICE, UiKit.dp(context, 2f).toFloat(), Theme.ACCENT_LIGHT, 0)
             addView(inner)
         }
+        settingsScroll = scroll
         settingsRoot.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            height = maxHeight
-        })
-
-        val back = UiKit.primaryButton(context, "返回").apply {
-            setOnClickListener { showSettings(false) }
-        }
-        settingsRoot.addView(back, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
-        ).apply {
-            topMargin = UiKit.dp(context, 6f)
-        })
+            maxScrollHeight
+        ))
         settingsPanel = settingsRoot
 
         container.addView(ballView)
@@ -185,215 +221,350 @@ class FloatMenuView(private val context: Context) {
             WindowManager.LayoutParams.WRAP_CONTENT,
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = UiKit.dp(context, 16f)
-            y = UiKit.dp(context, 96f)
-            alpha = 0.85f
+            x = baseX
+            y = baseY
+            alpha = OverlaySettings.panelAlpha.coerceIn(0.60f, 1.0f)
         }
         lp = params
         root = container
         runCatching { wm.addView(container, params) }
 
-        val drag = object : View.OnTouchListener {
-            var sx = 0; var sy = 0; var tx = 0f; var ty = 0f; var moved = false
+        // 拖拽仅绑定到顶部栏 / 球，绝不拦截 ScrollView 与 SeekBar
+        attachHeaderDrag(ballView, null, params)
+        attachHeaderDrag(mainHeader, panel, params)
+        attachHeaderDrag(settingsHeader, settingsRoot, params)
+
+        // 让悬浮球点击展开主面板
+        ballView.setOnClickListener {
+            ballView.visibility = View.GONE
+            panel.visibility = View.VISIBLE
+            settingsRoot.visibility = View.GONE
+            UiKit.animateIn(panel, context)
+            constrainWindow(panel)
+        }
+
+        updateCaptureState(OverlaySettings.drawMaster, null)
+    }
+
+    private fun attachHeaderDrag(view: View, panelToShow: View?, params: WindowManager.LayoutParams) {
+        view.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0
+            private var startY = 0
+            private var downX = 0f
+            private var downY = 0f
+            private var moved = false
+
             override fun onTouch(v: View, e: MotionEvent): Boolean {
-                val p0 = lp ?: return false
                 when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { sx = p0.x; sy = p0.y; tx = e.rawX; ty = e.rawY; moved = false; return true }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = e.rawX - tx; val dy = e.rawY - ty
-                        if (abs(dx) > UiKit.dp(context, 3f) || abs(dy) > UiKit.dp(context, 3f)) moved = true
-                        p0.x = sx + dx.toInt(); p0.y = sy + dy.toInt()
-                        root?.let { wm.updateViewLayout(it, p0) }
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = params.x
+                        startY = params.y
+                        downX = e.rawX
+                        downY = e.rawY
+                        moved = false
                         return true
                     }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = e.rawX - downX
+                        val dy = e.rawY - downY
+                        if (abs(dx) > UiKit.dp(context, 4f) || abs(dy) > UiKit.dp(context, 4f)) {
+                            moved = true
+                        }
+                        if (moved) {
+                            val dm = context.resources.displayMetrics
+                            val winW = root?.width?.takeIf { it > 0 } ?: UiKit.dp(context, 200f)
+                            val winH = root?.height?.takeIf { it > 0 } ?: UiKit.dp(context, 100f)
+                            params.x = (startX + dx.toInt()).coerceIn(0, (dm.widthPixels - winW).coerceAtLeast(0))
+                            params.y = (startY + dy.toInt()).coerceIn(0, (dm.heightPixels - winH).coerceAtLeast(0))
+                            root?.let { wm.updateViewLayout(it, params) }
+                        }
+                        return true
+                    }
+
                     MotionEvent.ACTION_UP -> {
-                        if (!moved && v == ballView) {
-                            ballView.visibility = View.GONE
-                            panel.visibility = View.VISIBLE
-                            settingsRoot.visibility = View.GONE
+                        if (!moved) {
+                            if (v == ball) {
+                                v.performClick()
+                            } else {
+                                v.performClick()
+                            }
                         }
                         return true
                     }
                 }
                 return false
             }
-        }
-        ballView.setOnTouchListener(drag)
-        panel.setOnTouchListener(drag)
+        })
     }
 
-    private fun buildSettingsContent(settings: LinearLayout) {
-        settings.addView(makeToggle("总开关（采集+绘制）", { OverlaySettings.drawMaster }, { v ->
-            OverlaySettings.drawMaster = v
-            if (v) SkyChaserService.enableCapture(context) else SkyChaserService.disableCapture(context)
-        }))
-        settings.addView(makeToggle("绘制边界框", { OverlaySettings.drawBox }, { OverlaySettings.drawBox = it }))
-        settings.addView(makeToggle("绘制射线", { OverlaySettings.drawRay }, { OverlaySettings.drawRay = it }))
-        settings.addView(makeToggle("显示名称", { OverlaySettings.drawName }, { OverlaySettings.drawName = it }))
-        settings.addView(makeToggle("显示状态", { OverlaySettings.drawStatus }, { OverlaySettings.drawStatus = it }))
-        settings.addView(makeToggle("显示ID", { OverlaySettings.drawId }, { OverlaySettings.drawId = it }))
+    private fun constrainWindow(panelToShow: View?) {
+        val p = lp ?: return
+        val dm = context.resources.displayMetrics
+        val w = panelToShow?.width?.takeIf { it > 0 } ?: root?.width ?: UiKit.dp(context, 200f)
+        val h = panelToShow?.height?.takeIf { it > 0 } ?: root?.height ?: UiKit.dp(context, 120f)
+        val maxX = (dm.widthPixels - w).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - h).coerceAtLeast(0)
+        p.x = p.x.coerceIn(0, maxX)
+        p.y = p.y.coerceIn(0, maxY)
+        root?.let { wm.updateViewLayout(it, p) }
+    }
 
-        settings.addView(makeSeekBar(
-            "采集帧率", 1f, 30f, OverlaySettings.captureFps.toFloat(),
-            { OverlaySettings.captureFps = it.roundToInt() },
-            { v -> "${v.roundToInt()} fps" }
-        ))
-        settings.addView(makeSeekBar(
-            "采集缩放", 0.2f, 1.0f, OverlaySettings.captureScale,
-            { OverlaySettings.captureScale = it },
-            { v -> String.format("%.2f", v) }
-        ))
-        settings.addView(makeSeekBar(
-            "置信度阈值", 0.05f, 0.9f, OverlaySettings.confidence,
-            { OverlaySettings.confidence = it },
-            { v -> String.format("%.2f", v) }
-        ))
-        settings.addView(makeSeekBar(
-            "IOU 阈值", 0.1f, 0.9f, OverlaySettings.iou,
-            { OverlaySettings.iou = it },
-            { v -> String.format("%.2f", v) }
-        ))
-        settings.addView(makeSeekBar(
-            "射线锚点高度", 0f, 0.5f, OverlaySettings.anchorYRatio,
-            { OverlaySettings.anchorYRatio = it },
-            { v -> String.format("%.2f", v) }
-        ))
-        settings.addView(makeSeekBar(
-            "最大目标数", 1f, 30f, OverlaySettings.maxObjects.toFloat(),
-            { OverlaySettings.maxObjects = it.roundToInt() },
-            { v -> v.roundToInt().toString() }
+    private fun measureSettingsScroll() {
+        val scroll = settingsScroll ?: return
+        val inner = settingsInner ?: return
+        val dm = context.resources.displayMetrics
+        val maxH = min((dm.heightPixels * 0.34f).toInt(), UiKit.dp(context, 220f))
+
+        inner.post {
+            val measured = inner.measuredHeight
+            if (measured <= 0) return@post
+            val target = measured.coerceIn(UiKit.dp(context, 36f), maxH)
+            val slp = scroll.layoutParams
+            if (slp != null && slp.height != target) {
+                slp.height = target
+                scroll.layoutParams = slp
+                scroll.requestLayout()
+            }
+            settingsPanel?.post {
+                constrainWindow(settingsPanel)
+            }
+        }
+    }
+
+    private fun buildSettingsContent(inner: LinearLayout) {
+        // 总开关：控制采集 + 绘制
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "总开关（采集+绘制）",
+            compact = true,
+            getter = { OverlaySettings.drawMaster },
+            onChanged = { checked ->
+                OverlaySettings.drawMaster = checked
+                if (checked) SkyChaserService.enableCapture(context) else SkyChaserService.disableCapture(context)
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
         ))
 
-        settings.addView(TextView(context).apply {
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "绘制边界框",
+            compact = true,
+            getter = { OverlaySettings.drawBox },
+            onChanged = {
+                OverlaySettings.drawBox = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "绘制射线",
+            compact = true,
+            getter = { OverlaySettings.drawRay },
+            onChanged = {
+                OverlaySettings.drawRay = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "显示名称",
+            compact = true,
+            getter = { OverlaySettings.drawName },
+            onChanged = {
+                OverlaySettings.drawName = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "显示状态",
+            compact = true,
+            getter = { OverlaySettings.drawStatus },
+            onChanged = {
+                OverlaySettings.drawStatus = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "显示ID",
+            compact = true,
+            getter = { OverlaySettings.drawId },
+            onChanged = {
+                OverlaySettings.drawId = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildSliderRow(
+            context = context,
+            title = "采集帧率",
+            min = 1f,
+            max = 30f,
+            current = OverlaySettings.captureFps.toFloat(),
+            compact = true,
+            format = { "${it.roundToInt()} fps" },
+            onChange = {
+                OverlaySettings.captureFps = it.roundToInt().coerceIn(1, 30)
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildSliderRow(
+            context = context,
+            title = "采集缩放",
+            min = 0.2f,
+            max = 1.0f,
+            current = OverlaySettings.captureScale,
+            compact = true,
+            format = { String.format("%.2f", it) },
+            onChange = {
+                OverlaySettings.captureScale = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildSliderRow(
+            context = context,
+            title = "置信度阈值",
+            min = 0.05f,
+            max = 0.90f,
+            current = OverlaySettings.confidence,
+            compact = true,
+            format = { String.format("%.2f", it) },
+            onChange = {
+                OverlaySettings.confidence = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildSliderRow(
+            context = context,
+            title = "IOU 阈值",
+            min = 0.10f,
+            max = 0.90f,
+            current = OverlaySettings.iou,
+            compact = true,
+            format = { String.format("%.2f", it) },
+            onChange = {
+                OverlaySettings.iou = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildSliderRow(
+            context = context,
+            title = "射线锚点高度",
+            min = 0.0f,
+            max = 0.5f,
+            current = OverlaySettings.anchorYRatio,
+            compact = true,
+            format = { String.format("%.2f", it) },
+            onChange = {
+                OverlaySettings.anchorYRatio = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildSliderRow(
+            context = context,
+            title = "最大目标数",
+            min = 1f,
+            max = 30f,
+            current = OverlaySettings.maxObjects.toFloat(),
+            compact = true,
+            format = { it.roundToInt().toString() },
+            onChange = {
+                OverlaySettings.maxObjects = it.roundToInt().coerceIn(1, 30)
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildSliderRow(
+            context = context,
+            title = "面板不透明度",
+            min = 0.60f,
+            max = 1.0f,
+            current = OverlaySettings.panelAlpha,
+            compact = true,
+            format = { "${(it * 100).roundToInt()}%" },
+            onChange = {
+                OverlaySettings.panelAlpha = it.coerceIn(0.60f, 1.0f)
+                lp?.alpha = OverlaySettings.panelAlpha
+                root?.let { r -> lp?.let { p -> wm.updateViewLayout(r, p) } }
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(TextView(context).apply {
             text = "类别显示"
             setTextColor(Theme.TEXT_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 4f))
+            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 2f))
         })
+
         classNames.forEachIndexed { idx, name ->
-            settings.addView(makeToggle(name, { OverlaySettings.classEnabled[idx] }, { OverlaySettings.classEnabled[idx] = it }))
+            inner.addView(UiKit.buildToggleRow(
+                context = context,
+                title = name,
+                compact = true,
+                getter = {
+                    if (idx in OverlaySettings.classEnabled.indices) OverlaySettings.classEnabled[idx] else true
+                },
+                onChanged = { checked ->
+                    if (idx in OverlaySettings.classEnabled.indices) {
+                        OverlaySettings.classEnabled[idx] = checked
+                        OverlaySettings.notifyChanged()
+                        OverlaySettings.saveAsync(context)
+                    }
+                }
+            ))
         }
-    }
-
-    private fun makeToggle(title: String, getter: () -> Boolean, setter: (Boolean) -> Unit): LinearLayout {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, UiKit.dp(context, 5f), 0, UiKit.dp(context, 5f))
-        }
-        val label = TextView(context).apply {
-            text = title
-            setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val track = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            val w = UiKit.dp(context, 34f)
-            val h = UiKit.dp(context, 18f)
-            layoutParams = LinearLayout.LayoutParams(w, h)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = h.toFloat()
-                setColor(if (getter()) Theme.ACCENT_ICE else Theme.SECONDARY_DEEP)
-            }
-        }
-        val knob = View(context).apply {
-            val d = UiKit.dp(context, 14f)
-            layoutParams = LinearLayout.LayoutParams(d, d).apply {
-                marginStart = if (getter()) UiKit.dp(context, 18f) else UiKit.dp(context, 2f)
-            }
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (getter()) Theme.BG_DEEP else Theme.TEXT_SECONDARY)
-            }
-        }
-        track.addView(knob)
-        row.addView(label)
-        row.addView(track)
-        row.setOnClickListener {
-            val nv = !getter()
-            setter(nv)
-            OverlaySettings.save(context)
-            track.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = UiKit.dp(context, 18f).toFloat()
-                setColor(if (nv) Theme.ACCENT_ICE else Theme.SECONDARY_DEEP)
-            }
-            (knob.layoutParams as LinearLayout.LayoutParams).marginStart =
-                if (nv) UiKit.dp(context, 18f) else UiKit.dp(context, 2f)
-            knob.requestLayout()
-            knob.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (nv) Theme.BG_DEEP else Theme.TEXT_SECONDARY)
-            }
-        }
-        return row
-    }
-
-    private fun makeSeekBar(
-        title: String,
-        min: Float,
-        max: Float,
-        current: Float,
-        onChange: (Float) -> Unit,
-        format: (Float) -> String
-    ): LinearLayout {
-        val wrapper = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val titleRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val label = TextView(context).apply {
-            text = title
-            setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val valueText = TextView(context).apply {
-            text = format(current)
-            setTextColor(Theme.ACCENT_ICE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }
-        titleRow.addView(label)
-        titleRow.addView(valueText)
-        wrapper.addView(titleRow)
-
-        val steps = 100
-        val range = (max - min).coerceAtLeast(0.0001f)
-        val initialProgress: Int = (((current - min) / range) * steps).roundToInt().coerceIn(0, steps)
-
-        val seek = SeekBar(context)
-        seek.max = steps
-        seek.progress = initialProgress
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, prog: Int, fromUser: Boolean) {
-                val value: Float = min + range * (prog.toFloat() / steps.toFloat())
-                valueText.text = format(value)
-                onChange(value)
-                OverlaySettings.save(context)
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-        wrapper.addView(seek)
-        return wrapper
     }
 
     fun showSettings(show: Boolean) {
+        val p = mainPanel ?: return
+        val s = settingsPanel ?: return
         if (show) {
-            mainPanel?.visibility = View.GONE
-            settingsPanel?.visibility = View.VISIBLE
+            p.visibility = View.GONE
+            s.visibility = View.VISIBLE
+            UiKit.animateIn(s, context)
+            measureSettingsScroll()
+            constrainWindow(s)
         } else {
-            settingsPanel?.visibility = View.GONE
-            mainPanel?.visibility = View.VISIBLE
+            s.visibility = View.GONE
+            p.visibility = View.VISIBLE
+            UiKit.animateIn(p, context)
+            constrainWindow(p)
         }
     }
 
     fun updateCaptureState(active: Boolean, text: String? = null) {
-        status?.text = text ?: if (active) "采集: 运行中" else "采集: 已关闭"
+        status?.text = text ?: if (active) "采集: 运行中 · 30fps" else "采集: 已关闭"
         status?.setTextColor(if (active) Theme.SUCCESS else Theme.TEXT_SECONDARY)
     }
 
@@ -403,5 +574,7 @@ class FloatMenuView(private val context: Context) {
         ball = null
         mainPanel = null
         settingsPanel = null
+        settingsScroll = null
+        settingsInner = null
     }
 }
