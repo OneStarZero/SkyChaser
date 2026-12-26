@@ -1,4 +1,3 @@
-import com.sky.chaser.core.AppLogger
 package com.sky.chaser.ui
 
 import android.app.Activity
@@ -14,6 +13,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.sky.chaser.BuildConfig
+import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.FurryBackgroundView
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.SafeArea
@@ -34,6 +34,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLogger.init(applicationContext)
+        AppLogger.i("SettingsActivity", "onCreate")
         window.decorView.setBackgroundColor(Theme.BG_DEEP)
         OverlaySettings.init(applicationContext)
 
@@ -117,6 +118,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (checked) SkyChaserService.enableCapture(this) else SkyChaserService.disableCapture(this)
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(this)
+                AppLogger.i("SettingsActivity", "采集开关 -> $checked")
             }
         ))
 

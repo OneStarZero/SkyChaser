@@ -1,4 +1,3 @@
-import com.sky.chaser.core.AppLogger
 package com.sky.chaser.ui
 
 import android.app.Activity
@@ -13,6 +12,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.sky.chaser.BuildConfig
+import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.FurryBackgroundView
 import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
@@ -30,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLogger.init(applicationContext)
+        AppLogger.i("MainActivity", "onCreate")
         window.decorView.setBackgroundColor(Theme.BG_DEEP)
         OverlaySettings.init(applicationContext)
 
@@ -128,6 +129,7 @@ class MainActivity : AppCompatActivity() {
 
         val start = UiKit.primaryButton(this, "启动悬浮窗与识别").apply {
             setOnClickListener {
+                AppLogger.i("MainActivity", "点击启动悬浮窗与识别")
                 if (!PermissionChecker.canDrawOverlays(this@MainActivity)) {
                     PermissionChecker.openOverlaySettings(this@MainActivity)
                     return@setOnClickListener
@@ -170,11 +172,13 @@ class MainActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_PROJECTION) {
             if (resultCode == Activity.RESULT_OK && data != null) {
+                AppLogger.i("MainActivity", "屏幕捕获授权成功")
                 PermissionChecker.markMediaProjectionGranted(this, true)
                 SkyChaserService.start(this)
                 SkyChaserService.sendResult(this, resultCode, data)
                 refresh()
             } else {
+                AppLogger.w("MainActivity", "屏幕捕获授权被取消")
                 PermissionChecker.markMediaProjectionGranted(this, false)
                 refresh()
             }
@@ -190,7 +194,7 @@ class MainActivity : AppCompatActivity() {
         val snap = PermissionChecker.snapshot(this)
         val missing = snap.toItems().filter { it.required && !it.granted }
         permStatus.text = if (missing.isEmpty()) {
-            "权限就绪 · 悬浮窗采集默认开启（30 FPS）"
+            "权限就绪 · 采集由悬浮窗开关控制（默认 30 FPS）"
         } else {
             "缺少必要权限: " + missing.joinToString("、") { it.title }
         }
