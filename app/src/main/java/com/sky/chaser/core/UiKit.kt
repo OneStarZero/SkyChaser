@@ -259,10 +259,16 @@ object UiKit {
         }
 
         val label = TextView(context).apply {
-            text = title
+            text = if (!detail.isNullOrBlank()) "$title ?" else title
             setTextColor(Theme.TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 14f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            if (!detail.isNullOrBlank()) {
+                isClickable = true
+                setOnClickListener {
+                    showDetailDialog(context, title, detail)
+                }
+            }
         }
         val valueText = TextView(context).apply {
             text = format(current)
@@ -271,28 +277,6 @@ object UiKit {
             typeface = Typeface.create("monospace", Typeface.BOLD)
         }
         titleRow.addView(label)
-
-        if (!detail.isNullOrBlank()) {
-            val detailBtn = TextView(context).apply {
-                text = "?"
-                setTextColor(Theme.ACCENT_ICE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
-                layoutParams = LinearLayout.LayoutParams(
-                    dp(context, if (compact) 24f else 26f),
-                    dp(context, if (compact) 24f else 26f)
-                ).apply {
-                    marginEnd = dp(context, 4f)
-                }
-                setOnClickListener {
-                    showDetailDialog(context, title, detail)
-                }
-            }
-            titleRow.addView(detailBtn)
-        }
-
         titleRow.addView(valueText)
         wrapper.addView(titleRow)
 
