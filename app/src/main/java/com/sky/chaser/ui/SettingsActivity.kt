@@ -32,21 +32,21 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        OverlaySettings.init(this)
         window.decorView.setBackgroundColor(Theme.BG_DEEP)
+        OverlaySettings.init(applicationContext)
 
         val rootFrame = FrameLayout(this)
-        rootFrame.addView(FurryBackgroundView(this), FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        ))
+        rootFrame.addView(
+            FurryBackgroundView(this),
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = false
             scrollBarStyle = ScrollView.SCROLLBARS_INSIDE_INSET
-            verticalScrollbarThumbDrawable = UiKit.roundedBg(
-                Theme.ACCENT_ICE, UiKit.dp(this@SettingsActivity, 2f).toFloat(), Theme.ACCENT_LIGHT, 0
-            )
             setBackgroundColor(0x00000000)
         }
 

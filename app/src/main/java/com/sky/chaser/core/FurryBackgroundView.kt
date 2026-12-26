@@ -8,16 +8,9 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.random.Random
 
-/**
- * 随机绘制的蓝色福瑞主题背景：
- * 每次创建基于随机种子生成兽耳、尾巴、爪印、追踪节点与星轨。
- * 无发光、无渐变文字、无旋转环、低对比度不会干扰前景 UI。
- */
 class FurryBackgroundView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
@@ -72,21 +65,27 @@ class FurryBackgroundView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
+        try {
+            drawInternal(canvas)
+        } catch (_: Throwable) {
+            canvas.drawColor(Color.parseColor("#07101F"))
+        }
+    }
+
+    private fun drawInternal(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
+        if (w <= 0f || h <= 0f || w.isNaN() || h.isNaN()) return
         val minSide = min(w, h)
+        if (minSide <= 0f) return
 
         canvas.drawColor(Color.parseColor("#07101F"))
 
-        // 深色分区层次
         fillPaint.color = Color.parseColor("#0B1220")
-        canvas.drawRoundRect(RectF(0f, 0f, w, h * 0.42f), 0f, 0f, fillPaint)
+        canvas.drawRect(0f, 0f, w, h * 0.42f, fillPaint)
         fillPaint.color = Color.parseColor("#091020")
-        canvas.drawRoundRect(RectF(0f, h * 0.58f, w, h), 0f, 0f, fillPaint)
+        canvas.drawRect(0f, h * 0.58f, w, h, fillPaint)
 
-        // 随机兽耳剪影（大尺寸低透明度）
         for ((idx, slot) in earSlots.withIndex()) {
             val side = if (idx == 0) -1f else 1f
             val baseX = w * (0.16f + slot.first * 0.68f)
@@ -104,11 +103,10 @@ class FurryBackgroundView @JvmOverloads constructor(
             canvas.drawPath(outer, fillPaint)
 
             strokePaint.color = Color.argb(22, 56, 189, 248)
-            strokePaint.strokeWidth = UiKit.dp(context, 1.5f).toFloat()
+            strokePaint.strokeWidth = context.resources.displayMetrics.density * 1.5f
             canvas.drawPath(outer, strokePaint)
         }
 
-        // 随机尾巴曲线
         for (t in tailAnchors) {
             val startX = w * t.first
             val startY = h * (0.55f + t.second * 0.35f)
@@ -128,15 +126,15 @@ class FurryBackgroundView @JvmOverloads constructor(
             canvas.drawPath(p, strokePaint)
 
             strokePaint.color = Color.argb(26, 56, 189, 248)
-            strokePaint.strokeWidth = UiKit.dp(context, 1.2f).toFloat()
+            strokePaint.strokeWidth = context.resources.displayMetrics.density * 1.2f
             canvas.drawPath(p, strokePaint)
         }
 
-        // 随机爪印
         for (paw in paws) {
             val cx = w * paw.x
             val cy = h * paw.y
             val s = minSide * 0.038f * paw.scale
+            if (s <= 0f) continue
 
             canvas.save()
             canvas.rotate(paw.rotation, cx, cy)
@@ -151,12 +149,11 @@ class FurryBackgroundView @JvmOverloads constructor(
             canvas.restore()
         }
 
-        // 追踪星点与连线
         for (conn in connections) {
             val a = stars[conn.start]
             val b = stars[conn.end]
             strokePaint.color = Color.argb(conn.alpha, 56, 189, 248)
-            strokePaint.strokeWidth = UiKit.dp(context, 0.8f).toFloat()
+            strokePaint.strokeWidth = context.resources.displayMetrics.density * 0.8f
             canvas.drawLine(w * a.x, h * a.y, w * b.x, h * b.y, strokePaint)
         }
 
@@ -165,12 +162,11 @@ class FurryBackgroundView @JvmOverloads constructor(
             canvas.drawCircle(w * s.x, h * s.y, s.radius, fillPaint)
         }
 
-        // 右下角径向追踪弧（静态装饰）
         val centerX = w * 0.86f
         val centerY = h * 0.78f
         val radius = minSide * 0.30f
         strokePaint.color = Color.argb(22, 56, 189, 248)
-        strokePaint.strokeWidth = UiKit.dp(context, 1.2f).toFloat()
+        strokePaint.strokeWidth = context.resources.displayMetrics.density * 1.2f
         canvas.drawArc(
             RectF(centerX - radius, centerY - radius, centerX + radius, centerY + radius),
             195f, 80f, false, strokePaint
@@ -181,9 +177,8 @@ class FurryBackgroundView @JvmOverloads constructor(
         )
 
         fillPaint.color = Color.argb(36, 56, 189, 248)
-        canvas.drawCircle(centerX, centerY, UiKit.dp(context, 2.5f).toFloat(), fillPaint)
+        canvas.drawCircle(centerX, centerY, context.resources.displayMetrics.density * 2.5f, fillPaint)
 
-        // 极淡坐标引导线
         strokePaint.color = Color.argb(10, 148, 163, 184)
         strokePaint.strokeWidth = 1f
         canvas.drawLine(w * 0.5f, 0f, w * 0.5f, h, strokePaint)
