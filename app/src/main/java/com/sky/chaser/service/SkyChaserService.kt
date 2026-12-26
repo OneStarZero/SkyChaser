@@ -49,20 +49,25 @@ class SkyChaserService : Service() {
         }
     }
 
+    /**
+     * 仅用于两次检测之间保持追踪平滑，不再限制绘制帧率。
+     */
     private val ticker = object : Runnable {
         override fun run() {
             if (!tickerRunning) return
             if (active && OverlaySettings.drawMaster) {
                 val predicted = tracker.predict(System.currentTimeMillis())
-                val main = predicted.maxByOrNull { it.confidence }
-                overlay?.submitResult(
-                    DetectionResult(
-                        frameIndex = 0L,
-                        timestampMs = System.currentTimeMillis(),
-                        objects = predicted,
-                        mainObject = main
+                if (predicted.isNotEmpty()) {
+                    val main = predicted.maxByOrNull { it.confidence }
+                    overlay?.submitResult(
+                        DetectionResult(
+                            frameIndex = 0L,
+                            timestampMs = System.currentTimeMillis(),
+                            objects = predicted,
+                            mainObject = main
+                        )
                     )
-                )
+                }
             }
             mainHandler.postDelayed(this, 33L)
         }
@@ -98,6 +103,9 @@ class SkyChaserService : Service() {
                         intent.getParcelableExtra(EXTRA_DATA)
                     }
                     AppLogger.i("SkyChaserService", "收到屏幕捕获授权结果: code=$resultCode")
+                    if (OverlaySettings.drawMaster && resultCode != 0 && resultData != null) {
+                        enableCaptureInternal()
+                    }
                 }
                 ACTION_STOP -> {
                     disableCaptureInternal()
@@ -116,7 +124,7 @@ class SkyChaserService : Service() {
 
     private fun enableCaptureInternal() {
         if (active) {
-            overlay?.updateCaptureState(true, "采集: 运行中 · 30fps")
+            overlay?.updateCaptureState(true, "采集: 运行中")
             return
         }
         val c = resultCode
@@ -136,7 +144,7 @@ class SkyChaserService : Service() {
             }
             capture = mgr
             active = true
-            overlay?.updateCaptureState(true, "采集: 运行中 · 30fps")
+            overlay?.updateCaptureState(true, "采集: 运行中")
             AppLogger.i("SkyChaserService", "采集已启动")
         } catch (t: Throwable) {
             overlay?.updateCaptureState(false, "启动采集异常")
@@ -183,6 +191,7 @@ class SkyChaserService : Service() {
                     val raw = detector.detect(frame.bitmap, frame.frameIndex)
                     val tracked = tracker.update(raw, frame.timestampMs)
                     val mainObj = tracked.maxByOrNull { it.confidence }
+                    // 采集一帧就立即刷新一次绘制，不限频
                     mainHandler.post {
                         if (active && OverlaySettings.drawMaster) {
                             overlay?.submitResult(

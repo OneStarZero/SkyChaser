@@ -16,13 +16,13 @@ import com.sky.chaser.core.UiKit
 class OverlayView(context: Context) : View(context) {
 
     private val tagColors = intArrayOf(
-        Color.parseColor("#64748B"), // 小黑
-        Color.parseColor("#2DD4BF"), // 染料花/蝴蝶
-        Color.parseColor("#A3E635"), // 普通花
-        Color.parseColor("#F87171"), // 红蜡烛
-        Color.parseColor("#38BDF8"), // 光之子
-        Color.parseColor("#FBBF24"), // 白蜡烛
-        Color.parseColor("#E2E8F0")  // 金人
+        Color.parseColor("#64748B"),
+        Color.parseColor("#2DD4BF"),
+        Color.parseColor("#A3E635"),
+        Color.parseColor("#F87171"),
+        Color.parseColor("#38BDF8"),
+        Color.parseColor("#FBBF24"),
+        Color.parseColor("#E2E8F0")
     )
 
     private val boxPaints = tagColors.map { c ->
@@ -53,11 +53,6 @@ class OverlayView(context: Context) : View(context) {
         textSize = UiKit.dp(context, 11f).toFloat()
         color = Color.parseColor("#07101F")
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-    }
-
-    private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = UiKit.dp(context, 10f).toFloat()
-        color = Color.parseColor("#94A3B8")
     }
 
     private val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -142,15 +137,6 @@ class OverlayView(context: Context) : View(context) {
                 )
                 val baseline = tagRect.top - tagTextPaint.ascent() - UiKit.dp(context, 1f)
                 canvas.drawText(label, tagRect.left + pad, baseline, tagTextPaint)
-            }
-
-            if (OverlaySettings.drawId) {
-                canvas.drawText(
-                    "#${obj.id}",
-                    rect.left,
-                    rect.bottom + UiKit.dp(context, 12f),
-                    subTextPaint
-                )
             }
         }
     }

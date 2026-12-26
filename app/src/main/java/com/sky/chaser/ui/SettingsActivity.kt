@@ -24,7 +24,7 @@ import com.sky.chaser.service.SkyChaserService
 import com.sky.chaser.update.UpdateChecker
 import com.sky.chaser.update.UpdateResult
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import java.io.File
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -83,121 +83,6 @@ class SettingsActivity : AppCompatActivity() {
     private fun render() {
         while (container.childCount > 2) container.removeViewAt(2)
 
-        val liveCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(
-                UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f),
-                UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f)
-            )
-            background = UiKit.roundedBg(
-                Theme.BG_SURFACE,
-                UiKit.dp(this@SettingsActivity, Theme.R12).toFloat(),
-                Theme.SECONDARY_DEEP,
-                UiKit.dp(this@SettingsActivity, 1f)
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = UiKit.dp(this@SettingsActivity, 18f)
-            }
-        }
-        liveCard.addView(TextView(this).apply {
-            text = "实时识别设置"
-            setTextColor(Theme.ACCENT_ICE)
-            textSize = 14f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-        })
-
-        liveCard.addView(UiKit.buildToggleRow(
-            context = this,
-            title = "是否开启采集",
-            compact = false,
-            getter = { OverlaySettings.drawMaster },
-            onChanged = { checked ->
-                OverlaySettings.drawMaster = checked
-                if (checked) SkyChaserService.enableCapture(this) else SkyChaserService.disableCapture(this)
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(this)
-                AppLogger.i("SettingsActivity", "采集开关 -> $checked")
-            }
-        ))
-
-        liveCard.addView(UiKit.buildSliderRow(
-            context = this,
-            title = "采集帧率",
-            min = 1f,
-            max = 30f,
-            current = OverlaySettings.captureFps.toFloat(),
-            compact = false,
-            format = { "${it.roundToInt()} fps" },
-            onChange = {
-                OverlaySettings.captureFps = it.roundToInt().coerceIn(1, 30)
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(this)
-            }
-        ))
-
-        liveCard.addView(UiKit.buildSliderRow(
-            context = this,
-            title = "采集缩放",
-            min = 0.2f,
-            max = 1.0f,
-            current = OverlaySettings.captureScale,
-            compact = false,
-            format = { String.format("%.2f", it) },
-            onChange = {
-                OverlaySettings.captureScale = it
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(this)
-            }
-        ))
-
-        liveCard.addView(UiKit.buildSliderRow(
-            context = this,
-            title = "置信度阈值",
-            min = 0.05f,
-            max = 0.90f,
-            current = OverlaySettings.confidence,
-            compact = false,
-            format = { String.format("%.2f", it) },
-            onChange = {
-                OverlaySettings.confidence = it
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(this)
-            }
-        ))
-
-        liveCard.addView(UiKit.buildSliderRow(
-            context = this,
-            title = "IOU 阈值",
-            min = 0.10f,
-            max = 0.90f,
-            current = OverlaySettings.iou,
-            compact = false,
-            format = { String.format("%.2f", it) },
-            onChange = {
-                OverlaySettings.iou = it
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(this)
-            }
-        ))
-
-        liveCard.addView(UiKit.buildSliderRow(
-            context = this,
-            title = "面板不透明度",
-            min = 0.60f,
-            max = 1.0f,
-            current = OverlaySettings.panelAlpha,
-            compact = false,
-            format = { "${(it * 100).roundToInt()}%" },
-            onChange = {
-                OverlaySettings.panelAlpha = it.coerceIn(0.60f, 1.0f)
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(this)
-            }
-        ))
-        container.addView(liveCard)
-
         container.addView(UiKit.section(this, "权限管理"))
         val snap = PermissionChecker.snapshot(this)
         snap.toItems().forEach { item ->
@@ -209,9 +94,7 @@ class SettingsActivity : AppCompatActivity() {
                         PermissionChecker.KEY_OVERLAY -> PermissionChecker.openOverlaySettings(this@SettingsActivity)
                         PermissionChecker.KEY_MEDIA_PROJECTION -> requestProjection()
                         PermissionChecker.KEY_NOTIFICATION -> PermissionChecker.openNotificationSettings(this@SettingsActivity)
-                        PermissionChecker.KEY_BATTERY -> PermissionChecker.openBatteryOptimizationSettings(this@SettingsActivity)
                         PermissionChecker.KEY_ACCESSIBILITY -> PermissionChecker.openAccessibilitySettings(this@SettingsActivity)
-                        PermissionChecker.KEY_STORAGE -> PermissionChecker.requestStoragePermission(this@SettingsActivity, 1002)
                     }
                 }
             }
@@ -233,6 +116,26 @@ class SettingsActivity : AppCompatActivity() {
             container.addView(row)
         }
 
+        // 清除缓存
+        container.addView(UiKit.section(this, "维护"))
+        val clearRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, UiKit.dp(this@SettingsActivity, 10f))
+            setOnClickListener { clearCaches() }
+        }
+        clearRow.addView(TextView(this).apply {
+            text = "清除缓存"
+            setTextColor(Theme.TEXT_PRIMARY)
+            textSize = 14f
+        })
+        clearRow.addView(TextView(this).apply {
+            text = "清理检测日志、临时文件，不影响设置"
+            setTextColor(Theme.TEXT_SECONDARY)
+            textSize = 12f
+        })
+        container.addView(clearRow)
+
+        // 应用信息
         val infoSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, UiKit.dp(this@SettingsActivity, 16f), 0, 0)
@@ -280,6 +183,21 @@ class SettingsActivity : AppCompatActivity() {
         infoSection.addView(githubRow)
 
         container.addView(infoSection)
+    }
+
+    private fun clearCaches() {
+        try {
+            val base = getExternalFilesDir(null) ?: filesDir
+            val logDir = File(base, "SkyFurryChaser")
+            if (logDir.exists()) {
+                logDir.listFiles()?.forEach { it.delete() }
+            }
+            cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            AppLogger.i("SettingsActivity", "已清除缓存")
+            AppLogger.init(applicationContext)
+        } catch (t: Throwable) {
+            AppLogger.e("SettingsActivity", "清除缓存失败", t)
+        }
     }
 
     private fun checkUpdate() {

@@ -18,19 +18,9 @@ import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.max
 
-/**
- * 零分配优化的 YOLOv8 TFLite 检测器：
- * - 复用 scaledBitmap / Canvas / IntArray / 输入输出 ByteBuffer
- * - 直接按 [1, 4+nc, 8400] 读取 FloatBuffer，不复制大数组
- * - 直接计算 NMS，避免 Java 装箱
- * - 实时读取 OverlaySettings 阈值与类别开关
- */
 class TfliteDetector(private val context: Context) {
 
     companion object {
-        // 严格对应 sky_data.yaml 顺序：
-        // 0 dark_child, 1 dye_flower, 2 normal_flower, 3 red_candle, 4 sky_child, 5 white_candle, 6 wing_light
-        val CLASS_NAMES = arrayOf("小黑", "染料花", "普通花", "红蜡烛", "光之子", "白蜡烛", "金人")
         private const val MODEL = "sky_yolov8n.tflite"
         private const val TAG = "SkyTflite"
         private const val INV_255 = 1f / 255f
@@ -61,13 +51,13 @@ class TfliteDetector(private val context: Context) {
     private var loggedShape = false
     private var coordsNormalized = false
 
-    // 候选上限（足够 NMS 前保留）
     private val maxCandidates = 64
     private val candBoxes = FloatArray(maxCandidates * 4)
     private val candScores = FloatArray(maxCandidates)
     private val candClass = IntArray(maxCandidates)
 
     init {
+        ClassConfig.load(context)
         val model = loadModel()
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         val options = Interpreter.Options().apply {
@@ -91,7 +81,7 @@ class TfliteDetector(private val context: Context) {
 
         val outTensor = interpreter.getOutputTensor(0)
         val outShape = outTensor.shape()
-        channels = CLASS_NAMES.size + 4
+        channels = ClassConfig.size() + 4
         channelFirst = outShape.size == 3 && outShape[1] == channels
         numBoxes = if (channelFirst) outShape[2] else outShape[1]
 
@@ -109,7 +99,8 @@ class TfliteDetector(private val context: Context) {
 
         Log.d(
             TAG,
-            "input=${inShape.contentToString()} nchw=$isNchw out=${outShape.contentToString()} " +
+            "classes=${ClassConfig.getRawNames().contentToString()} " +
+                "input=${inShape.contentToString()} nchw=$isNchw out=${outShape.contentToString()} " +
                 "channelFirst=$channelFirst numBoxes=$numBoxes threads=$threads"
         )
     }
@@ -217,6 +208,7 @@ class TfliteDetector(private val context: Context) {
         val iouThreshold = OverlaySettings.iou
         val classEnabled = OverlaySettings.classEnabled
         val maxObjects = OverlaySettings.maxObjects
+        val classNames = ClassConfig.getDisplayNames()
 
         var count = 0
         var maxScore = 0f
@@ -227,7 +219,7 @@ class TfliteDetector(private val context: Context) {
         for (i in 0 until numBoxes) {
             var bestScore = 0f
             var bestCls = -1
-            for (c in 0 until CLASS_NAMES.size) {
+            for (c in 0 until ClassConfig.size()) {
                 val s = readValue(4 + c, i)
                 if (s > bestScore) {
                     bestScore = s
@@ -265,7 +257,6 @@ class TfliteDetector(private val context: Context) {
                 candClass[count] = bestCls
                 count++
             } else {
-                // 替换当前最低分候选
                 var minIdx = 0
                 var minScore = candScores[0]
                 for (k in 1 until maxCandidates) {
@@ -292,7 +283,6 @@ class TfliteDetector(private val context: Context) {
             return emptyList()
         }
 
-        // 原始数组 NMS，无装箱
         val order = Array(count) { it }
         order.sortByDescending { candScores[it] }
         val removed = BooleanArray(count)
@@ -310,11 +300,13 @@ class TfliteDetector(private val context: Context) {
             val score = candScores[idx]
             val rect = RectF(x1, y1, x2, y2)
 
+            val displayName = classNames.getOrElse(cls) { "未知" }
+
             objs.add(
                 DetectedObject(
                     id = id++,
                     classId = cls,
-                    name = CLASS_NAMES[cls],
+                    name = displayName,
                     status = computeStatus(cls, rect, bitmap),
                     confidence = score,
                     bbox = rect,
@@ -352,7 +344,10 @@ class TfliteDetector(private val context: Context) {
         }
     }
 
-    private fun iou(ax1: Float, ay1: Float, ax2: Float, ay2: Float, bx1: Float, by1: Float, bx2: Float, by2: Float): Float {
+    private fun iou(
+        ax1: Float, ay1: Float, ax2: Float, ay2: Float,
+        bx1: Float, by1: Float, bx2: Float, by2: Float
+    ): Float {
         val ix1 = max(ax1, bx1)
         val iy1 = max(ay1, by1)
         val ix2 = minOf(ax2, bx2)
@@ -366,43 +361,40 @@ class TfliteDetector(private val context: Context) {
     }
 
     private fun computeStatus(cls: Int, rect: RectF, bitmap: Bitmap): String {
-        return when (cls) {
-            0 -> "未点亮"
-            1 -> if (rect.width() < 0.08f) "染料花" else "染料蝴蝶"
-            2 -> "普通花"
-            3, 5 -> {
-                val w = bitmap.width
-                val h = bitmap.height
-                val cx = ((rect.left + rect.width() * 0.5f) * w).toInt().coerceIn(0, w - 1)
-                val topY = ((rect.top + rect.height() * 0.18f) * h).toInt().coerceIn(0, h - 1)
-                val midY = ((rect.top + rect.height() * 0.45f) * h).toInt().coerceIn(0, h - 1)
+        return when {
+            ClassConfig.isCandleClass(cls) -> candleStatus(rect, bitmap)
+            ClassConfig.isWingClass(cls) -> "可收集"
+            ClassConfig.isDyeClass(cls) -> ""
+            ClassConfig.isChildClass(cls) -> ""
+            ClassConfig.isFlowerClass(cls) -> ""
+            else -> ""
+        }
+    }
 
-                val cTop = bitmap.getPixel(cx, topY)
-                val rTop = (cTop shr 16) and 0xFF
-                val gTop = (cTop shr 8) and 0xFF
-                val bTop = cTop and 0xFF
+    private fun candleStatus(rect: RectF, bitmap: Bitmap): String {
+        val w = bitmap.width
+        val h = bitmap.height
+        val cx = ((rect.left + rect.width() * 0.5f) * w).toInt().coerceIn(0, w - 1)
+        val topY = ((rect.top + rect.height() * 0.18f) * h).toInt().coerceIn(0, h - 1)
+        val midY = ((rect.top + rect.height() * 0.45f) * h).toInt().coerceIn(0, h - 1)
 
-                val cMid = bitmap.getPixel(cx, midY)
-                val rMid = (cMid shr 16) and 0xFF
-                val gMid = (cMid shr 8) and 0xFF
-                val bMid = cMid and 0xFF
+        val cTop = bitmap.getPixel(cx, topY)
+        val rTop = (cTop shr 16) and 0xFF
+        val gTop = (cTop shr 8) and 0xFF
+        val bTop = cTop and 0xFF
 
-                val flame = rTop > 200 && gTop > 100 && bTop < 130
-                val lumaMid = (rMid * 299 + gMid * 587 + bMid * 114) / 1000
+        val cMid = bitmap.getPixel(cx, midY)
+        val rMid = (cMid shr 16) and 0xFF
+        val gMid = (cMid shr 8) and 0xFF
+        val bMid = cMid and 0xFF
 
-                when {
-                    flame -> "已点燃"
-                    lumaMid < 70 -> "已收集/燃尽"
-                    else -> "未点燃"
-                }
-            }
-            4 -> when {
-                rect.centerX() < 0.35f -> "左侧"
-                rect.centerX() > 0.65f -> "右侧"
-                else -> "正前方"
-            }
-            6 -> "可收集"
-            else -> "未知"
+        val flame = rTop > 200 && gTop > 100 && bTop < 130
+        val lumaMid = (rMid * 299 + gMid * 587 + bMid * 114) / 1000
+
+        return when {
+            lumaMid < 70 -> "已收集"
+            flame -> "已点燃"
+            else -> "未点燃"
         }
     }
 }

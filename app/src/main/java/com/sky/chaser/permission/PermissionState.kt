@@ -1,15 +1,47 @@
 package com.sky.chaser.permission
-data class PermissionItem(val key: String, val title: String, val desc: String, val granted: Boolean, val required: Boolean)
+
+data class PermissionItem(
+    val key: String,
+    val title: String,
+    val desc: String,
+    val granted: Boolean,
+    val required: Boolean
+)
+
 data class PermissionSnapshot(
-    val overlay: Boolean = false, val mediaProjection: Boolean = false, val notification: Boolean = false,
-    val storage: Boolean = false, val batteryIgnored: Boolean = false, val accessibility: Boolean = false
+    val overlay: Boolean = false,
+    val mediaProjection: Boolean = false,
+    val notification: Boolean = false,
+    val accessibility: Boolean = false
 ) {
     fun toItems(): List<PermissionItem> = listOf(
-        PermissionItem(PermissionChecker.KEY_OVERLAY, "悬浮窗权限", "显示识别框、射线与主控面板", overlay, true),
-        PermissionItem(PermissionChecker.KEY_MEDIA_PROJECTION, "屏幕捕获", "实时读取画面进行识别", mediaProjection, true),
-        PermissionItem(PermissionChecker.KEY_NOTIFICATION, "通知权限", "前台服务常驻通知", notification, true),
-        PermissionItem(PermissionChecker.KEY_STORAGE, "存储权限", "导出日志与调试", storage, false),
-        PermissionItem(PermissionChecker.KEY_BATTERY, "电池优化白名单", "防止后台被限制", batteryIgnored, false),
-        PermissionItem(PermissionChecker.KEY_ACCESSIBILITY, "无障碍服务", "手势注入开关启用所需", accessibility, false)
+        PermissionItem(
+            PermissionChecker.KEY_OVERLAY,
+            "悬浮窗权限",
+            "显示识别框、射线与主控面板",
+            overlay,
+            true
+        ),
+        PermissionItem(
+            PermissionChecker.KEY_MEDIA_PROJECTION,
+            "屏幕捕获",
+            "实时读取画面进行识别",
+            mediaProjection,
+            true
+        ),
+        PermissionItem(
+            PermissionChecker.KEY_NOTIFICATION,
+            "通知权限",
+            "前台服务常驻通知",
+            notification,
+            true
+        ),
+        PermissionItem(
+            PermissionChecker.KEY_ACCESSIBILITY,
+            "无障碍服务",
+            "手势注入开关启用所需",
+            accessibility,
+            false
+        )
     )
 }

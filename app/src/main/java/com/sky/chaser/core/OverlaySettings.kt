@@ -9,7 +9,7 @@ object OverlaySettings {
 
     private const val PREFS = "sky_overlay_settings"
     private const val KEY_SETTINGS_VERSION = "settings_version"
-    private const val CURRENT_SETTINGS_VERSION = 3
+    private const val CURRENT_SETTINGS_VERSION = 4
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var saveRunnable: Runnable? = null
@@ -19,7 +19,7 @@ object OverlaySettings {
     @Volatile var drawRay: Boolean = true
     @Volatile var drawName: Boolean = true
     @Volatile var drawStatus: Boolean = true
-    @Volatile var drawId: Boolean = true
+    @Volatile var drawId: Boolean = false
 
     @Volatile var captureFps: Int = 30
     @Volatile var captureScale: Float = 0.4f
@@ -27,7 +27,7 @@ object OverlaySettings {
     @Volatile var iou: Float = 0.45f
     @Volatile var anchorYRatio: Float = 0.0f
     @Volatile var maxObjects: Int = 15
-    @Volatile var panelAlpha: Float = 0.88f
+    @Volatile var panelAlpha: Float = 0.92f
 
     val classEnabled = BooleanArray(7) { true }
 
@@ -46,14 +46,14 @@ object OverlaySettings {
             drawRay = true
             drawName = true
             drawStatus = true
-            drawId = true
+            drawId = false
             captureFps = 30
             captureScale = 0.4f
             confidence = 0.18f
             iou = 0.45f
             anchorYRatio = 0.0f
             maxObjects = 15
-            panelAlpha = 0.88f
+            panelAlpha = 0.92f
             for (i in classEnabled.indices) classEnabled[i] = true
             saveNow(c)
             return
@@ -64,7 +64,7 @@ object OverlaySettings {
         drawRay = p.getBoolean("draw_ray", true)
         drawName = p.getBoolean("draw_name", true)
         drawStatus = p.getBoolean("draw_status", true)
-        drawId = p.getBoolean("draw_id", true)
+        drawId = p.getBoolean("draw_id", false)
 
         captureFps = p.getInt("capture_fps", 30).coerceIn(1, 30)
         captureScale = p.getFloat("capture_scale", 0.4f).coerceIn(0.2f, 1.0f)
@@ -72,7 +72,7 @@ object OverlaySettings {
         iou = p.getFloat("iou", 0.45f).coerceIn(0.10f, 0.90f)
         anchorYRatio = p.getFloat("anchor_y_ratio", 0.0f).coerceIn(0f, 0.5f)
         maxObjects = p.getInt("max_objects", 15).coerceIn(1, 30)
-        panelAlpha = p.getFloat("panel_alpha", 0.88f).coerceIn(0.60f, 1.0f)
+        panelAlpha = p.getFloat("panel_alpha", 0.92f).coerceIn(0.75f, 1.0f)
 
         for (i in classEnabled.indices) {
             classEnabled[i] = p.getBoolean("cls_$i", true)

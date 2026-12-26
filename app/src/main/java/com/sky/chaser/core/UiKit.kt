@@ -1,5 +1,6 @@
 package com.sky.chaser.core
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -129,10 +130,22 @@ object UiKit {
         })
     }
 
+    fun showDetailDialog(context: Context, title: String, desc: String) {
+        runCatching {
+            AlertDialog.Builder(context)
+                .setTitle(title)
+                .setMessage(desc)
+                .setPositiveButton("知道了", null)
+                .create()
+                .show()
+        }
+    }
+
     fun buildToggleRow(
         context: Context,
         title: String,
         compact: Boolean = false,
+        detail: String? = null,
         getter: () -> Boolean,
         onChanged: (Boolean) -> Unit
     ): LinearLayout {
@@ -149,6 +162,23 @@ object UiKit {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         row.addView(label)
+
+        if (!detail.isNullOrBlank()) {
+            val detailBtn = TextView(context).apply {
+                text = "?"
+                setTextColor(Theme.ACCENT_ICE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(context, if (compact) 18f else 22f),
+                    dp(context, if (compact) 18f else 22f)
+                )
+                setOnClickListener {
+                    showDetailDialog(context, title, detail)
+                }
+            }
+            row.addView(detailBtn)
+        }
 
         val trackW = dp(context, if (compact) 34f else 40f)
         val trackH = dp(context, if (compact) 18f else 22f)
@@ -200,6 +230,7 @@ object UiKit {
         max: Float,
         current: Float,
         compact: Boolean = false,
+        detail: String? = null,
         format: (Float) -> String,
         onChange: (Float) -> Unit
     ): LinearLayout {
@@ -226,6 +257,26 @@ object UiKit {
             typeface = Typeface.create("monospace", Typeface.BOLD)
         }
         titleRow.addView(label)
+
+        if (!detail.isNullOrBlank()) {
+            val detailBtn = TextView(context).apply {
+                text = "?"
+                setTextColor(Theme.ACCENT_ICE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(context, if (compact) 18f else 22f),
+                    dp(context, if (compact) 18f else 22f)
+                ).apply {
+                    marginEnd = dp(context, 4f)
+                }
+                setOnClickListener {
+                    showDetailDialog(context, title, detail)
+                }
+            }
+            titleRow.addView(detailBtn)
+        }
+
         titleRow.addView(valueText)
         wrapper.addView(titleRow)
 

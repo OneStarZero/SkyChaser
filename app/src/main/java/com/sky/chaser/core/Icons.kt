@@ -14,7 +14,7 @@ class IconView(
 ) : View(context) {
 
     enum class Kind {
-        PAW, EARS, TAIL, GEAR, PLAY, PAUSE, CLOSE, RAY, BOX, REFRESH, STAR, CHECK
+        PAW, FURRY_HEAD, EARS, TAIL, GEAR, PLAY, PAUSE, CLOSE, RAY, BOX, REFRESH, STAR, CHECK
     }
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -44,6 +44,7 @@ class IconView(
         val r = minOf(w, h) * 0.28f
 
         when (kind) {
+            Kind.FURRY_HEAD -> drawFurryHead(canvas, cx, cy, r)
             Kind.PAW -> {
                 canvas.drawOval(
                     RectF(cx - r * 0.78f, cy - r * 0.15f, cx + r * 0.78f, cy + r * 0.88f),
@@ -54,7 +55,6 @@ class IconView(
                 canvas.drawCircle(cx + r * 0.30f, cy - r * 0.88f, r * 0.30f, fill)
                 canvas.drawCircle(cx + r * 0.82f, cy - r * 0.52f, r * 0.30f, fill)
             }
-
             Kind.EARS -> {
                 val p = Path()
                 p.moveTo(cx - r * 0.95f, cy - r * 0.10f)
@@ -81,7 +81,6 @@ class IconView(
                 inner2.close()
                 canvas.drawPath(inner2, fill)
             }
-
             Kind.TAIL -> {
                 val p = Path()
                 p.moveTo(cx - r * 0.85f, cy + r * 0.55f)
@@ -93,7 +92,6 @@ class IconView(
                 canvas.drawPath(p, stroke)
                 canvas.drawCircle(cx + r * 0.90f, cy - r * 0.35f, r * 0.24f, fill)
             }
-
             Kind.GEAR -> {
                 canvas.drawCircle(cx, cy, r * 0.45f, stroke)
                 for (i in 0 until 8) {
@@ -107,7 +105,6 @@ class IconView(
                     )
                 }
             }
-
             Kind.PLAY -> {
                 val p = Path()
                 p.moveTo(cx - r * 0.45f, cy - r * 0.75f)
@@ -116,7 +113,6 @@ class IconView(
                 p.close()
                 canvas.drawPath(p, fill)
             }
-
             Kind.PAUSE -> {
                 canvas.drawRoundRect(
                     RectF(cx - r * 0.55f, cy - r * 0.75f, cx - r * 0.15f, cy + r * 0.75f),
@@ -127,19 +123,16 @@ class IconView(
                     r * 0.1f, r * 0.1f, fill
                 )
             }
-
             Kind.CLOSE -> {
                 canvas.drawLine(cx - r * 0.55f, cy - r * 0.55f, cx + r * 0.55f, cy + r * 0.55f, stroke)
                 canvas.drawLine(cx + r * 0.55f, cy - r * 0.55f, cx - r * 0.55f, cy + r * 0.55f, stroke)
             }
-
             Kind.RAY -> {
                 canvas.drawLine(cx, cy - r * 1.05f, cx, cy + r * 0.65f, stroke)
                 canvas.drawCircle(cx, cy + r * 0.78f, r * 0.20f, fill)
                 canvas.drawLine(cx - r * 0.45f, cy - r * 0.35f, cx, cy - r * 0.72f, stroke)
                 canvas.drawLine(cx + r * 0.45f, cy - r * 0.35f, cx, cy - r * 0.72f, stroke)
             }
-
             Kind.BOX -> {
                 canvas.drawRoundRect(
                     RectF(cx - r * 0.85f, cy - r * 0.65f, cx + r * 0.85f, cy + r * 0.65f),
@@ -148,7 +141,6 @@ class IconView(
                 canvas.drawLine(cx - r * 0.45f, cy - r * 0.65f, cx - r * 0.45f, cy - r * 1.0f, stroke)
                 canvas.drawLine(cx + r * 0.45f, cy - r * 0.65f, cx + r * 0.45f, cy - r * 1.0f, stroke)
             }
-
             Kind.REFRESH -> {
                 val rect = RectF(cx - r * 0.75f, cy - r * 0.75f, cx + r * 0.75f, cy + r * 0.75f)
                 canvas.drawArc(rect, -40f, 250f, false, stroke)
@@ -159,7 +151,6 @@ class IconView(
                 tip.close()
                 canvas.drawPath(tip, fill)
             }
-
             Kind.STAR -> {
                 val p = Path()
                 for (i in 0 until 8) {
@@ -172,7 +163,6 @@ class IconView(
                 p.close()
                 canvas.drawPath(p, fill)
             }
-
             Kind.CHECK -> {
                 val p = Path()
                 p.moveTo(cx - r * 0.65f, cy + r * 0.05f)
@@ -181,5 +171,51 @@ class IconView(
                 canvas.drawPath(p, stroke)
             }
         }
+    }
+
+    private fun drawFurryHead(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        // 漫画风兽耳
+        val leftEar = Path()
+        leftEar.moveTo(cx - r * 1.00f, cy - r * 0.10f)
+        leftEar.lineTo(cx - r * 0.78f, cy - r * 1.25f)
+        leftEar.lineTo(cx - r * 0.18f, cy - r * 0.55f)
+        leftEar.close()
+        canvas.drawPath(leftEar, fill)
+
+        val rightEar = Path()
+        rightEar.moveTo(cx + r * 1.00f, cy - r * 0.10f)
+        rightEar.lineTo(cx + r * 0.78f, cy - r * 1.25f)
+        rightEar.lineTo(cx + r * 0.18f, cy - r * 0.55f)
+        rightEar.close()
+        canvas.drawPath(rightEar, fill)
+
+        // 头部轮廓
+        val head = Path()
+        head.moveTo(cx - r * 0.95f, cy - r * 0.15f)
+        head.quadTo(cx - r * 1.02f, cy + r * 0.72f, cx, cy + r * 1.05f)
+        head.quadTo(cx + r * 1.02f, cy + r * 0.72f, cx + r * 0.95f, cy - r * 0.15f)
+        head.quadTo(cx, cy - r * 0.75f, cx - r * 0.95f, cy - r * 0.15f)
+        head.close()
+        canvas.drawPath(head, fill)
+
+        // 眼睛（背景色挖空）
+        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Theme.BG_ELEVATED
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cx - r * 0.38f, cy + r * 0.10f, r * 0.14f, eyePaint)
+        canvas.drawCircle(cx + r * 0.38f, cy + r * 0.10f, r * 0.14f, eyePaint)
+
+        // 鼻子
+        val nose = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Theme.BG_DEEP
+            style = Paint.Style.FILL
+        }
+        val nosePath = Path()
+        nosePath.moveTo(cx - r * 0.10f, cy + r * 0.30f)
+        nosePath.lineTo(cx + r * 0.10f, cy + r * 0.30f)
+        nosePath.lineTo(cx, cy + r * 0.42f)
+        nosePath.close()
+        canvas.drawPath(nosePath, nose)
     }
 }

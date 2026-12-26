@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.sky.chaser.capture.ClassConfig
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
@@ -36,7 +37,7 @@ class FloatMenuView(private val context: Context) {
     private var captureBtn: TextView? = null
     private var lp: WindowManager.LayoutParams? = null
 
-    private val classNames = arrayOf("小黑", "染料花", "普通花", "红蜡烛", "光之子", "白蜡烛", "金人")
+    private var classNames: Array<String> = emptyArray()
     private var baseX = 16
     private var baseY = 96
 
@@ -44,7 +45,9 @@ class FloatMenuView(private val context: Context) {
         if (root != null) return
         AppLogger.init(context)
         OverlaySettings.init(context)
-        AppLogger.i("FloatMenuView", "attach 悬浮窗")
+        ClassConfig.load(context)
+        classNames = ClassConfig.getDisplayNames()
+        AppLogger.i("FloatMenuView", "attach 悬浮窗, classes=${classNames.contentToString()}")
 
         val dm = context.resources.displayMetrics
         baseX = UiKit.dp(context, 14f)
@@ -67,8 +70,8 @@ class FloatMenuView(private val context: Context) {
             val size = UiKit.dp(context, 44f)
             layoutParams = FrameLayout.LayoutParams(size, size)
             addView(
-                IconView(context, IconView.Kind.PAW, Theme.ACCENT_ICE),
-                FrameLayout.LayoutParams(UiKit.dp(context, 24f), UiKit.dp(context, 24f), Gravity.CENTER)
+                IconView(context, IconView.Kind.FURRY_HEAD, Theme.ACCENT_ICE),
+                FrameLayout.LayoutParams(UiKit.dp(context, 28f), UiKit.dp(context, 28f), Gravity.CENTER)
             )
         }
         ball = ballView
@@ -255,7 +258,7 @@ class FloatMenuView(private val context: Context) {
             gravity = Gravity.TOP or Gravity.START
             x = baseX
             y = baseY
-            alpha = OverlaySettings.panelAlpha.coerceIn(0.60f, 1.0f)
+            alpha = OverlaySettings.panelAlpha.coerceIn(0.75f, 1.0f)
         }
         lp = params
         root = container
@@ -361,14 +364,11 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "是否开启采集",
             compact = true,
+            detail = "控制屏幕捕获与识别管线启停。开启后使用 30FPS 采集画面，实时检测目标并绘制。关闭后立即停止采集、清空画面上的框与射线。",
             getter = { OverlaySettings.drawMaster },
             onChanged = { checked ->
                 OverlaySettings.drawMaster = checked
-                if (checked) {
-                    SkyChaserService.enableCapture(context)
-                } else {
-                    SkyChaserService.disableCapture(context)
-                }
+                if (checked) SkyChaserService.enableCapture(context) else SkyChaserService.disableCapture(context)
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
                 AppLogger.i("FloatMenuView", "设置采集开关 -> $checked")
@@ -380,6 +380,7 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "绘制边界框",
             compact = true,
+            detail = "是否在检测到的目标外绘制彩色矩形框及类别标题栏。",
             getter = { OverlaySettings.drawBox },
             onChanged = {
                 OverlaySettings.drawBox = it
@@ -392,6 +393,7 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "绘制射线",
             compact = true,
+            detail = "是否从屏幕顶部正中向主目标绘制追踪射线，帮助快速定位最近或置信度最高的目标。",
             getter = { OverlaySettings.drawRay },
             onChanged = {
                 OverlaySettings.drawRay = it
@@ -404,6 +406,7 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "显示名称",
             compact = true,
+            detail = "是否在标题栏显示目标类别名称，例如“红蜡烛”“光之子”。",
             getter = { OverlaySettings.drawName },
             onChanged = {
                 OverlaySettings.drawName = it
@@ -416,21 +419,10 @@ class FloatMenuView(private val context: Context) {
             context = context,
             title = "显示状态",
             compact = true,
+            detail = "是否在标题栏显示状态，例如蜡烛的“已点燃/未点燃/已收集”、金人的“可收集”。",
             getter = { OverlaySettings.drawStatus },
             onChanged = {
                 OverlaySettings.drawStatus = it
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(context)
-            }
-        ))
-
-        inner.addView(UiKit.buildToggleRow(
-            context = context,
-            title = "显示ID",
-            compact = true,
-            getter = { OverlaySettings.drawId },
-            onChanged = {
-                OverlaySettings.drawId = it
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
             }
@@ -443,6 +435,7 @@ class FloatMenuView(private val context: Context) {
             max = 30f,
             current = OverlaySettings.captureFps.toFloat(),
             compact = true,
+            detail = "每秒从屏幕采集并送入模型检测的帧数。绘制不受此限，采集到一帧就立即刷新一次。数值越高追踪越跟手，CPU 与耗电也会上升。",
             format = { "${it.roundToInt()} fps" },
             onChange = {
                 OverlaySettings.captureFps = it.roundToInt().coerceIn(1, 30)
@@ -458,6 +451,7 @@ class FloatMenuView(private val context: Context) {
             max = 1.0f,
             current = OverlaySettings.captureScale,
             compact = true,
+            detail = "把原屏幕缩小到指定比例后再采集和推理。数值越小越省性能、越省电，但小目标细节会变少；推荐 0.3~0.5。",
             format = { String.format("%.2f", it) },
             onChange = {
                 OverlaySettings.captureScale = it
@@ -473,6 +467,7 @@ class FloatMenuView(private val context: Context) {
             max = 0.90f,
             current = OverlaySettings.confidence,
             compact = true,
+            detail = "模型判定一个框是目标的最低置信度。调高会减少误检但可能漏检；调低会检出更多但误检增加。默认 0.18 适合当前模型。",
             format = { String.format("%.2f", it) },
             onChange = {
                 OverlaySettings.confidence = it
@@ -488,6 +483,7 @@ class FloatMenuView(private val context: Context) {
             max = 0.90f,
             current = OverlaySettings.iou,
             compact = true,
+            detail = "非极大值抑制的重叠阈值。两个同类框重叠面积超过该比例时只保留置信度更高的那个。调低会抑制更多重复框，调高则保留更多相邻框。",
             format = { String.format("%.2f", it) },
             onChange = {
                 OverlaySettings.iou = it
@@ -503,6 +499,7 @@ class FloatMenuView(private val context: Context) {
             max = 0.5f,
             current = OverlaySettings.anchorYRatio,
             compact = true,
+            detail = "射线起点的纵向位置，以屏幕高度比例表示。0 表示紧贴状态栏下方，增大后射线起点下移。",
             format = { String.format("%.2f", it) },
             onChange = {
                 OverlaySettings.anchorYRatio = it
@@ -518,6 +515,7 @@ class FloatMenuView(private val context: Context) {
             max = 30f,
             current = OverlaySettings.maxObjects.toFloat(),
             compact = true,
+            detail = "同一帧最多保留并绘制多少个目标，按置信度从高到低截取。减少可降低绘制开销并避免画面拥挤。",
             format = { it.roundToInt().toString() },
             onChange = {
                 OverlaySettings.maxObjects = it.roundToInt().coerceIn(1, 30)
@@ -529,13 +527,14 @@ class FloatMenuView(private val context: Context) {
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "面板不透明度",
-            min = 0.60f,
+            min = 0.75f,
             max = 1.0f,
             current = OverlaySettings.panelAlpha,
             compact = true,
+            detail = "悬浮窗整体透明度。最低 75% 保证文字和开关可读。拖动后实时生效并保存。",
             format = { "${(it * 100).roundToInt()}%" },
             onChange = {
-                OverlaySettings.panelAlpha = it.coerceIn(0.60f, 1.0f)
+                OverlaySettings.panelAlpha = it.coerceIn(0.75f, 1.0f)
                 lp?.alpha = OverlaySettings.panelAlpha
                 root?.let { r -> lp?.let { p -> wm.updateViewLayout(r, p) } }
                 OverlaySettings.notifyChanged()
@@ -555,6 +554,7 @@ class FloatMenuView(private val context: Context) {
                 context = context,
                 title = name,
                 compact = true,
+                detail = "是否检测并显示“$name”类别。关闭后该类不参与 NMS，也不会绘制。",
                 getter = {
                     if (idx in OverlaySettings.classEnabled.indices) OverlaySettings.classEnabled[idx] else true
                 },
@@ -587,7 +587,7 @@ class FloatMenuView(private val context: Context) {
     }
 
     fun updateCaptureState(active: Boolean, text: String? = null) {
-        status?.text = text ?: if (active) "采集: 运行中 · 30fps" else "采集: 已关闭"
+        status?.text = text ?: if (active) "采集: 运行中" else "采集: 已关闭"
         status?.setTextColor(if (active) Theme.SUCCESS else Theme.TEXT_SECONDARY)
         captureBtn?.text = if (active) "关闭采集" else "开启采集"
     }
