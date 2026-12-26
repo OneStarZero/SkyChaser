@@ -1,3 +1,4 @@
+import com.sky.chaser.core.AppLogger
 package com.sky.chaser.ui
 
 import android.app.Activity
@@ -28,6 +29,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLogger.init(applicationContext)
         window.decorView.setBackgroundColor(Theme.BG_DEEP)
         OverlaySettings.init(applicationContext)
 

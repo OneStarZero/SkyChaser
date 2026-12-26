@@ -16,6 +16,7 @@ import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.capture.ScreenCaptureManager
 import com.sky.chaser.capture.SimpleTracker
 import com.sky.chaser.capture.TfliteDetector
+import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.overlay.OverlayController
 import java.util.concurrent.Executors
@@ -46,9 +47,6 @@ class SkyChaserService : Service() {
             lastScaleApplied = newScale
             capture?.requestScaleUpdate(newScale)
         }
-        if (OverlaySettings.drawMaster && resultCode != 0 && resultData != null && !active) {
-            enableCaptureInternal()
-        }
     }
 
     private val ticker = object : Runnable {
@@ -72,6 +70,8 @@ class SkyChaserService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLogger.init(applicationContext)
+        AppLogger.i("SkyChaserService", "onCreate")
         OverlaySettings.init(this)
         lastScaleApplied = OverlaySettings.captureScale
         OverlaySettings.addListener(settingsListener)
@@ -97,10 +97,7 @@ class SkyChaserService : Service() {
                         @Suppress("DEPRECATION")
                         intent.getParcelableExtra(EXTRA_DATA)
                     }
-                    // 默认开启采集：只要总开关为开且有授权数据，立刻开始采集
-                    if (OverlaySettings.drawMaster && resultCode != 0 && resultData != null) {
-                        enableCaptureInternal()
-                    }
+                    AppLogger.i("SkyChaserService", "收到屏幕捕获授权结果: code=$resultCode")
                 }
                 ACTION_STOP -> {
                     disableCaptureInternal()
@@ -111,7 +108,8 @@ class SkyChaserService : Service() {
                     return START_NOT_STICKY
                 }
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            AppLogger.e("SkyChaserService", "onStartCommand 异常", t)
         }
         return START_STICKY
     }
@@ -125,6 +123,7 @@ class SkyChaserService : Service() {
         val d = resultData
         if (c == 0 || d == null) {
             overlay?.updateCaptureState(false, "需先在主界面授权屏幕捕获")
+            AppLogger.w("SkyChaserService", "enableCapture 缺少授权数据")
             return
         }
         try {
@@ -132,13 +131,16 @@ class SkyChaserService : Service() {
             val mgr = ScreenCaptureManager(this) { frame -> onFrame(frame) }
             if (!mgr.start(c, d)) {
                 overlay?.updateCaptureState(false, "启动采集失败")
+                AppLogger.e("SkyChaserService", "启动采集失败")
                 return
             }
             capture = mgr
             active = true
             overlay?.updateCaptureState(true, "采集: 运行中 · 30fps")
-        } catch (_: Throwable) {
+            AppLogger.i("SkyChaserService", "采集已启动")
+        } catch (t: Throwable) {
             overlay?.updateCaptureState(false, "启动采集异常")
+            AppLogger.e("SkyChaserService", "启动采集异常", t)
         }
     }
 
@@ -150,6 +152,7 @@ class SkyChaserService : Service() {
         tracker.clear()
         overlay?.updateCaptureState(false, "采集: 已关闭")
         overlay?.clearObjects()
+        AppLogger.i("SkyChaserService", "采集已关闭")
     }
 
     private fun onFrame(frame: CaptureFrame) {
@@ -192,7 +195,8 @@ class SkyChaserService : Service() {
                             )
                         }
                     }
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    AppLogger.e("SkyChaserService", "drainFrames 检测异常", t)
                 } finally {
                     capture?.releaseFrameBitmap(frame.bitmap)
                 }
@@ -206,6 +210,7 @@ class SkyChaserService : Service() {
     }
 
     override fun onDestroy() {
+        AppLogger.i("SkyChaserService", "onDestroy")
         tickerRunning = false
         mainHandler.removeCallbacks(ticker)
         OverlaySettings.removeListener(settingsListener)

@@ -9,7 +9,7 @@ object OverlaySettings {
 
     private const val PREFS = "sky_overlay_settings"
     private const val KEY_SETTINGS_VERSION = "settings_version"
-    private const val CURRENT_SETTINGS_VERSION = 2
+    private const val CURRENT_SETTINGS_VERSION = 3
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var saveRunnable: Runnable? = null

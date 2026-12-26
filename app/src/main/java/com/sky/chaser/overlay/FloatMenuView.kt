@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.Theme
@@ -40,7 +41,9 @@ class FloatMenuView(private val context: Context) {
 
     fun attach() {
         if (root != null) return
+        AppLogger.init(context)
         OverlaySettings.init(context)
+        AppLogger.i("FloatMenuView", "attach 悬浮窗")
 
         val dm = context.resources.displayMetrics
         baseX = UiKit.dp(context, 14f)
@@ -344,14 +347,19 @@ class FloatMenuView(private val context: Context) {
     private fun buildSettingsContent(inner: LinearLayout) {
         inner.addView(UiKit.buildToggleRow(
             context = context,
-            title = "总开关（采集+绘制）",
+            title = "是否开启采集",
             compact = true,
             getter = { OverlaySettings.drawMaster },
             onChanged = { checked ->
                 OverlaySettings.drawMaster = checked
-                if (checked) SkyChaserService.enableCapture(context) else SkyChaserService.disableCapture(context)
+                if (checked) {
+                    SkyChaserService.enableCapture(context)
+                } else {
+                    SkyChaserService.disableCapture(context)
+                }
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
+                AppLogger.i("FloatMenuView", "采集开关 -> $checked")
             }
         ))
 
@@ -571,6 +579,7 @@ class FloatMenuView(private val context: Context) {
     }
 
     fun detach() {
+        AppLogger.i("FloatMenuView", "detach 悬浮窗")
         root?.let { runCatching { wm.removeView(it) } }
         root = null
         ball = null

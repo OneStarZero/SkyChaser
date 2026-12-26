@@ -1,3 +1,4 @@
+import com.sky.chaser.core.AppLogger
 package com.sky.chaser.ui
 
 import android.app.Activity
@@ -32,6 +33,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLogger.init(applicationContext)
         window.decorView.setBackgroundColor(Theme.BG_DEEP)
         OverlaySettings.init(applicationContext)
 
@@ -107,7 +109,7 @@ class SettingsActivity : AppCompatActivity() {
 
         liveCard.addView(UiKit.buildToggleRow(
             context = this,
-            title = "总开关（采集+绘制）",
+            title = "是否开启采集",
             compact = false,
             getter = { OverlaySettings.drawMaster },
             onChanged = { checked ->
