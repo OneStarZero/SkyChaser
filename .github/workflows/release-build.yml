@@ -1,0 +1,160 @@
+name: SkyChaser Release Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: skychaser-release-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Extract Project and Version
+        id: meta
+        shell: bash
+        run: |
+          set -e
+          PROJECT_NAME="SkyChaser"
+          if [ -f settings.gradle.kts ]; then
+            N=$(grep -oP 'rootProject\.name\s*=\s*"\K[^"]+' settings.gradle.kts | head -1 || true)
+            [ -n "$N" ] && PROJECT_NAME="$N"
+          elif [ -f settings.gradle ]; then
+            N=$(grep -oP "rootProject\.name\s*=\s*['\"]\K[^'\"]+" settings.gradle | head -1 || true)
+            [ -n "$N" ] && PROJECT_NAME="$N"
+          fi
+          MAJOR=0; MINOR=0; PATCH=0; SUFFIX=""; CODE=1
+          if [ -f version.properties ]; then
+            while IFS='=' read -r k v; do
+              case "$k" in
+                VERSION_MAJOR) MAJOR="$v" ;;
+                VERSION_MINOR) MINOR="$v" ;;
+                VERSION_PATCH) PATCH="$v" ;;
+                VERSION_SUFFIX) SUFFIX="$v" ;;
+                VERSION_CODE) CODE="$v" ;;
+              esac
+            done < version.properties
+          fi
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}${SUFFIX}"
+          echo "project=${PROJECT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+          echo "Project=$PROJECT_NAME Version=$VERSION_NAME Code=$CODE"
+
+      - name: Decode Keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -e
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Missing KEYSTORE_BASE64 secret"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          ls -lh "$RUNNER_TEMP/release.keystore"
+
+      - name: Prepare Build Copy
+        shell: bash
+        run: |
+          set -e
+          rm -rf .build_tmp
+          mkdir -p .build_tmp
+          tar -C . --exclude='.git' --exclude='.gradle' --exclude='build' --exclude='app/build' --exclude='.build_tmp' --exclude='out' --exclude='out_apks' -cf - . | tar -C .build_tmp -xf -
+
+      - name: Inject Compression Config
+        shell: bash
+        working-directory: .build_tmp
+        run: |
+          set -e
+          python3 -c "import re,pathlib;g=next((p for p in [pathlib.Path('app/build.gradle.kts'),pathlib.Path('app/build.gradle')] if p.exists()),None);assert g,'no gradle';s=g.read_text();s=re.sub(r'isMinifyEnabled\s*=\s*(true|false)','isMinifyEnabled = true',s);s=re.sub(r'isShrinkResources\s*=\s*(true|false)','isShrinkResources = true',s);idx=s.find('android {');idx=idx if idx!=-1 else s.find('android{');brace=s.find('{',idx);s=s[:brace+1]+'\n    lint { checkReleaseBuilds = false; abortOnError = false }\n'+s[brace+1:];exec('if \"packaging {\" not in s and \"packagingOptions\" not in s:idx=s.find(\"android {\");brace=s.find(\"{\",idx);s=s[:brace+1]+\"\\n    packaging { resources { excludes += setOf(\\\"META-INF/*.version\\\",\\\"META-INF/*.md\\\",\\\"META-INF/*.txt\\\",\\\"META-INF/*.properties\\\",\\\"META-INF/AL2.0\\\",\\\"META-INF/LGPL2.1\\\",\\\"META-INF/LICENSE*\\\",\\\"META-INF/NOTICE*\\\",\\\"kotlin-tooling-metadata.json\\\",\\\"**/*.kotlin_module\\\",\\\"**/*.kotlin_metadata\\\",\\\"**/*.kotlin_builtins\\\",\\\"**/DebugProbesKt.bin\\\",\\\"**/*.map\\\") } }\\n\"+s[brace+1:]');exec('def rb(src,key):\n k=key+\" {\"\n while True:\n  idx=src.find(k)\n  if idx==-1: return src\n  brace=src.find(\"{\",idx);depth=0;i=brace\n  while i<len(src):\n   if src[i]==\"{\": depth+=1\n   elif src[i]==\"}\":\n    depth-=1\n    if depth==0:\n     end=i+1\n     while end<len(src) and src[end] in \" \\t\": end+=1\n     if end<len(src) and src[end]==\"\\n\": end+=1\n     return src[:idx]+src[end:]\n   i+=1\n  return src\ns=rb(s,\"splits\")');exec('idx=s.find(\"android {\");brace=s.find(\"{\",idx);s=s[:brace+1]+\"\\n    splits { abi { isEnable = true; reset(); include(\\\"arm64-v8a\\\", \\\"armeabi-v7a\\\"); isUniversalApk = false } }\\n\"+s[brace+1:]');g.write_text(s);pro=pathlib.Path('app/proguard-rules.pro');pro.parent.mkdir(parents=True,exist_ok=True);pro.open('a').write('\n-assumenosideeffects class android.util.Log { public static *** d(...); public static *** v(...); public static *** i(...); public static *** w(...); public static *** e(...); }\n-keep class com.sky.chaser.nativebridge.** { *; }\n-keep class org.tensorflow.lite.** { *; }\n-keep class com.sky.chaser.capture.TfliteDetector { *; }\n-allowaccessmodification\n-optimizationpasses 5\n-ignorewarnings\n-dontwarn **\n-repackageclasses \'o\'\n');gp=pathlib.Path('gradle.properties');gp.open('a').write('\nandroid.enableR8.fullMode=true\nandroid.nonTransitiveRClass=true\nandroid.useAndroidX=true\nandroid.enableJetifier=false\norg.gradle.parallel=true\norg.gradle.caching=true\norg.gradle.configuration-cache=true\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nkotlin.compiler.execution.strategy=in-process\n');print('injected')"
+
+      - name: Build Split Release APKs
+        shell: bash
+        working-directory: .build_tmp
+        run: |
+          set -e
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease \
+            --build-cache \
+            --parallel \
+            --configuration-cache \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+            -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
+            -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
+            -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
+
+      - name: Collect and Rename APKs
+        shell: bash
+        run: |
+          set -e
+          PROJECT="${{ steps.meta.outputs.project }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          mkdir -p out_apks
+          COUNT=0
+          while IFS= read -r apk; do
+            [ -f "$apk" ] || continue
+            base=$(basename "$apk")
+            case "$base" in
+              *arm64-v8a*) NEW="${PROJECT}-${VERSION}-arm64-v8a.apk" ;;
+              *armeabi-v7a*) NEW="${PROJECT}-${VERSION}-armeabi-v7a.apk" ;;
+              *x86_64*) NEW="${PROJECT}-${VERSION}-x86_64.apk" ;;
+              *) NEW="${PROJECT}-${VERSION}-${base}" ;;
+            esac
+            cp "$apk" "out_apks/$NEW"
+            echo "APK $NEW $(ls -lh "$apk" | awk '{print $5}')"
+            COUNT=$((COUNT+1))
+          done < <(find .build_tmp/app/build/outputs/apk/release -name "*.apk" 2>/dev/null)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "No APK produced"
+            exit 1
+          fi
+
+      - name: Zip Split APKs
+        shell: bash
+        run: |
+          set -e
+          PROJECT="${{ steps.meta.outputs.project }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          cd out_apks
+          rm -f "../${PROJECT}-${VERSION}-apks.zip"
+          zip -9 -r "../${PROJECT}-${VERSION}-apks.zip" .
+          cd ..
+          ls -lh "${PROJECT}-${VERSION}-apks.zip"
+
+      - name: Upload ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apks
+          path: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apks.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Cleanup
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore"
+          rm -rf .build_tmp
