@@ -33,6 +33,7 @@ class FloatMenuView(private val context: Context) {
     private var settingsScroll: ScrollView? = null
     private var settingsInner: LinearLayout? = null
     private var status: TextView? = null
+    private var captureBtn: TextView? = null
     private var lp: WindowManager.LayoutParams? = null
 
     private val classNames = arrayOf("小黑", "染料花", "普通花", "红蜡烛", "光之子", "白蜡烛", "金人")
@@ -120,6 +121,24 @@ class FloatMenuView(private val context: Context) {
         }
         panel.addView(status)
 
+        captureBtn = UiKit.primaryButton(context, if (OverlaySettings.drawMaster) "关闭采集" else "开启采集").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setOnClickListener {
+                val next = !OverlaySettings.drawMaster
+                OverlaySettings.drawMaster = next
+                if (next) SkyChaserService.enableCapture(context) else SkyChaserService.disableCapture(context)
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+                AppLogger.i("FloatMenuView", "采集按钮 -> $next")
+                updateCaptureState(next, null)
+            }
+        }
+        panel.addView(captureBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
+        ).apply {
+            topMargin = UiKit.dp(context, 6f)
+        })
+
         val openSettingsBtn = TextView(context).apply {
             text = "悬浮窗设置  ›"
             setTextColor(Theme.ACCENT_ICE)
@@ -206,15 +225,8 @@ class FloatMenuView(private val context: Context) {
         val scroll = ScrollView(context).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = false
             scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
             overScrollMode = View.OVER_SCROLL_NEVER
-            verticalScrollbarThumbDrawable = UiKit.roundedBg(
-                Theme.ACCENT_ICE,
-                UiKit.dp(context, 2f).toFloat(),
-                Theme.ACCENT_LIGHT,
-                0
-            )
             addView(inner)
         }
         settingsScroll = scroll
@@ -359,7 +371,8 @@ class FloatMenuView(private val context: Context) {
                 }
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
-                AppLogger.i("FloatMenuView", "采集开关 -> $checked")
+                AppLogger.i("FloatMenuView", "设置采集开关 -> $checked")
+                updateCaptureState(checked, null)
             }
         ))
 
@@ -576,6 +589,7 @@ class FloatMenuView(private val context: Context) {
     fun updateCaptureState(active: Boolean, text: String? = null) {
         status?.text = text ?: if (active) "采集: 运行中 · 30fps" else "采集: 已关闭"
         status?.setTextColor(if (active) Theme.SUCCESS else Theme.TEXT_SECONDARY)
+        captureBtn?.text = if (active) "关闭采集" else "开启采集"
     }
 
     fun detach() {
@@ -587,5 +601,6 @@ class FloatMenuView(private val context: Context) {
         settingsPanel = null
         settingsScroll = null
         settingsInner = null
+        captureBtn = null
     }
 }
