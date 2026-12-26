@@ -1,14 +1,13 @@
 package com.sky.chaser.core
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.view.View
+import androidx.core.content.ContextCompat
 import com.sky.chaser.R
 
 class IconView(
@@ -20,10 +19,6 @@ class IconView(
     enum class Kind {
         PAW, FURRY_HEAD, FURRY_BITMAP, EARS, TAIL, GEAR, PLAY, PAUSE, CLOSE, RAY, BOX, REFRESH, STAR, CHECK
     }
-
-    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val dstRect = Rect()
-    private var furryBitmap: Bitmap? = null
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = tintColor
@@ -48,11 +43,13 @@ class IconView(
         style = Paint.Style.FILL
     }
 
+    private var furryDrawable: Drawable? = null
+
     init {
         UiKit.pressScale(this)
         if (kind == Kind.FURRY_BITMAP) {
-            furryBitmap = runCatching {
-                BitmapFactory.decodeResource(resources, R.drawable.furry_ball)
+            furryDrawable = runCatching {
+                ContextCompat.getDrawable(context, R.drawable.ic_floating_ball)
             }.getOrNull()
         }
     }
@@ -67,10 +64,10 @@ class IconView(
         val r = minOf(w, h) * 0.30f
 
         if (kind == Kind.FURRY_BITMAP) {
-            val bmp = furryBitmap
-            if (bmp != null) {
-                dstRect.set(0, 0, width, height)
-                canvas.drawBitmap(bmp, null, dstRect, bmpPaint)
+            val d = furryDrawable
+            if (d != null) {
+                d.setBounds(0, 0, width, height)
+                d.draw(canvas)
             } else {
                 drawFurryHead(canvas, cx, cy, r)
             }
