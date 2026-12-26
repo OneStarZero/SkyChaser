@@ -25,7 +25,7 @@ object AppLogger {
             val f = File(dir, LOG_FILE_NAME)
             logFile = f
             rotateIfNeeded(f)
-            append("==== SkyChaser 日志启动 ====")
+            append("==== SkyChaser 日志启动 ====\n")
         }
     }
 
@@ -47,11 +47,10 @@ object AppLogger {
     private fun write(level: String, tag: String, msg: String, t: Throwable?) {
         val time = dateFmt.format(Date())
         val sb = StringBuilder()
-        sb.append(time).append(" [").append(level).append("] ").append(tag).append(": ").append(msg)
+        sb.append(time).append(" [").append(level).append("] ").append(tag).append(": ").append(msg).append('\n')
         if (t != null) {
-            sb.append(" | ").append(t.javaClass.simpleName).append(": ").append(t.message)
+            runCatching { sb.append(t.stackTraceToString()).append('\n') }
         }
-        sb.append('\n')
         append(sb.toString())
     }
 
