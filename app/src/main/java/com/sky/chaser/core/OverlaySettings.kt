@@ -3,9 +3,6 @@ package com.sky.chaser.core
 import android.content.Context
 import android.content.SharedPreferences
 
-/**
- * 全局悬浮窗与采集设置，所有组件共享，滑杆修改即时生效。
- */
 object OverlaySettings {
 
     private const val PREFS = "sky_overlay_settings"
@@ -13,23 +10,20 @@ object OverlaySettings {
     private fun prefs(c: Context): SharedPreferences =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    // 显示开关
+    var drawMaster = true
     var drawBox = true
     var drawRay = true
     var drawName = true
     var drawStatus = true
     var drawId = true
-    var drawMaster = true
 
-    // 采集参数
-    var captureFps = 12
+    var captureFps = 30
     var captureScale = 0.5f
     var confidence = 0.15f
     var iou = 0.45f
     var anchorYRatio = 0.0f
     var maxObjects = 15
 
-    // 类别开关
     val classEnabled = BooleanArray(7) { true }
 
     private val listeners = mutableListOf<() -> Unit>()
@@ -43,7 +37,7 @@ object OverlaySettings {
         drawStatus = p.getBoolean("draw_status", true)
         drawId = p.getBoolean("draw_id", true)
 
-        captureFps = p.getInt("capture_fps", 12)
+        captureFps = p.getInt("capture_fps", 30)
         captureScale = p.getFloat("capture_scale", 0.5f)
         confidence = p.getFloat("confidence", 0.15f)
         iou = p.getFloat("iou", 0.45f)

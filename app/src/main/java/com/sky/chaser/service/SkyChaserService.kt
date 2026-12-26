@@ -16,6 +16,7 @@ import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.capture.ScreenCaptureManager
 import com.sky.chaser.capture.SimpleTracker
 import com.sky.chaser.capture.TfliteDetector
+import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.overlay.OverlayController
 
 class SkyChaserService : Service() {
@@ -32,6 +33,7 @@ class SkyChaserService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        OverlaySettings.init(this)
         createChannel()
         startForeground(NOTI_ID, buildNoti())
         overlay = OverlayController(this).also { it.attach() }
@@ -106,6 +108,7 @@ class SkyChaserService : Service() {
     }
 
     private fun onFrame(frame: CaptureFrame) {
+        if (!OverlaySettings.drawMaster) return
         try {
             val raw = detector.detect(frame.bitmap, frame.frameIndex)
             val tracked = tracker.update(raw)
@@ -113,7 +116,7 @@ class SkyChaserService : Service() {
             val status = "F${frame.frameIndex} 检测=${raw.size} 追踪=${tracked.size}"
             main.post {
                 overlay?.submitResult(DetectionResult(frame.frameIndex, frame.timestampMs, tracked, mainObj))
-                overlay?.updateCaptureState(true, "采集: 运行中 | $status")
+                overlay?.updateCaptureState(true, "运行中 | $status")
             }
         } catch (t: Throwable) {
             main.post { overlay?.updateCaptureState(true, "识别异常: ${t.javaClass.simpleName}") }

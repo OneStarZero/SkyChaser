@@ -16,13 +16,13 @@ import com.sky.chaser.core.UiKit
 class OverlayView(context: Context) : View(context) {
 
     private val tagColors = intArrayOf(
-        Color.parseColor("#64748B"), // 小黑
-        Color.parseColor("#2DD4BF"), // 染料花
-        Color.parseColor("#A3E635"), // 普通花
-        Color.parseColor("#F87171"), // 红蜡烛
-        Color.parseColor("#38BDF8"), // 光之子
-        Color.parseColor("#FBBF24"), // 白蜡烛
-        Color.parseColor("#E2E8F0")  // 金人
+        Color.parseColor("#64748B"),
+        Color.parseColor("#2DD4BF"),
+        Color.parseColor("#A3E635"),
+        Color.parseColor("#F87171"),
+        Color.parseColor("#38BDF8"),
+        Color.parseColor("#FBBF24"),
+        Color.parseColor("#E2E8F0")
     )
 
     private val boxPaints = tagColors.map { c ->
@@ -114,7 +114,7 @@ class OverlayView(context: Context) : View(context) {
                         if (isNotEmpty()) append("  ")
                         append(obj.status)
                     }
-                    if (OverlaySettings.drawName || OverlaySettings.drawStatus) append("  ")
+                    append("  ")
                     append(String.format("%.2f", obj.confidence))
                 }
                 val textWidth = tagTextPaint.measureText(label)
@@ -124,7 +124,12 @@ class OverlayView(context: Context) : View(context) {
                 var tagTop = rect.top - tagHeight - pad
                 if (tagTop < SafeArea.top(context).toFloat()) tagTop = rect.top + pad
                 val tagRect = RectF(tagLeft, tagTop, tagLeft + tagWidth, tagTop + tagHeight)
-                canvas.drawRoundRect(tagRect, UiKit.dp(context, Theme.R3).toFloat(), UiKit.dp(context, Theme.R3).toFloat(), tagBgPaints[colorIdx])
+                canvas.drawRoundRect(
+                    tagRect,
+                    UiKit.dp(context, Theme.R3).toFloat(),
+                    UiKit.dp(context, Theme.R3).toFloat(),
+                    tagBgPaints[colorIdx]
+                )
                 val baseline = tagRect.top - tagTextPaint.ascent() - UiKit.dp(context, 1f)
                 canvas.drawText(label, tagRect.left + pad, baseline, tagTextPaint)
             }

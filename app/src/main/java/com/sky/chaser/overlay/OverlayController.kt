@@ -46,6 +46,7 @@ class OverlayController(private val context: Context) {
     }
 
     fun submitResult(result: DetectionResult) {
+        if (!OverlaySettings.drawMaster) return
         val filtered = result.objects.filter { OverlaySettings.classEnabled.getOrElse(it.classId) { true } }
         val mainFiltered = result.mainObject?.takeIf { OverlaySettings.classEnabled.getOrElse(it.classId) { true } }
         overlayView?.submit(filtered, mainFiltered)
