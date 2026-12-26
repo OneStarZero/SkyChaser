@@ -2,8 +2,9 @@ package com.sky.chaser.overlay
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -35,8 +36,10 @@ class FloatMenuView(private val context: Context) {
     fun attach() {
         if (root != null) return
         OverlaySettings.init(context)
+
         val container = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
+        // 悬浮球
         val ballView = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -51,64 +54,99 @@ class FloatMenuView(private val context: Context) {
         }
         ball = ballView
 
-        // 主面板：仅状态 + 设置 + 收起
+        // 主面板
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 12f), UiKit.dp(context, 12f), UiKit.dp(context, 12f), UiKit.dp(context, 12f))
+            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 8f), UiKit.dp(context, 10f), UiKit.dp(context, 10f))
             background = UiKit.roundedBg(Theme.BG_SURFACE, UiKit.dp(context, Theme.R12).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(context, 1f))
-            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 220f), LinearLayout.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 200f), LinearLayout.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
         }
-        panel.addView(TextView(context).apply {
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(context).apply {
             text = "SkyChaser"
             setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-        })
-        status = TextView(context).apply {
-            text = "已停止"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = TextView(context).apply {
+            text = "×"
             setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, UiKit.dp(context, 4f), 0, 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+            val s = UiKit.dp(context, 28f)
+            layoutParams = LinearLayout.LayoutParams(s, s)
+            setOnClickListener {
+                panel.visibility = View.GONE
+                settingsPanel?.visibility = View.GONE
+                ballView.visibility = View.VISIBLE
+            }
+        }
+        headerRow.addView(title)
+        headerRow.addView(closeBtn)
+        panel.addView(headerRow)
+
+        status = TextView(context).apply {
+            text = "采集: 已关闭"
+            setTextColor(Theme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, UiKit.dp(context, 2f), 0, 0)
         }
         panel.addView(status)
 
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = UiKit.dp(context, 8f)
-            }
-        }
         val settingsBtn = UiKit.secondaryButton(context, "设置").apply {
             setOnClickListener { showSettings(true) }
-            layoutParams = LinearLayout.LayoutParams(0, UiKit.dp(context, 36f), 1f)
         }
-        val close = UiKit.secondaryButton(context, "收起").apply {
-            setOnClickListener {
-                panel.visibility = View.GONE
-                ballView.visibility = View.VISIBLE
-                showSettings(false)
-            }
-            layoutParams = LinearLayout.LayoutParams(0, UiKit.dp(context, 36f), 1f).apply {
-                marginStart = UiKit.dp(context, 8f)
-            }
-        }
-        row.addView(settingsBtn)
-        row.addView(close)
-        panel.addView(row)
+        panel.addView(settingsBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 34f)
+        ).apply {
+            topMargin = UiKit.dp(context, 8f)
+        })
         mainPanel = panel
 
-        // 设置面板：加 ScrollView，限制最大高度
+        // 设置面板
         val dm = context.resources.displayMetrics
-        val maxHeight = (dm.heightPixels * 0.65f).toInt()
+        val maxHeight = (dm.heightPixels * 0.55f).toInt()
 
         val settingsRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 12f), UiKit.dp(context, 12f), UiKit.dp(context, 12f), UiKit.dp(context, 12f))
+            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 8f), UiKit.dp(context, 10f), UiKit.dp(context, 8f))
             background = UiKit.roundedBg(Theme.BG_SURFACE, UiKit.dp(context, Theme.R12).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(context, 1f))
-            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 270f), LinearLayout.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 230f), LinearLayout.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
         }
+
+        val settingsHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val sTitle = TextView(context).apply {
+            text = "悬浮窗设置"
+            setTextColor(Theme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val sClose = TextView(context).apply {
+            text = "×"
+            setTextColor(Theme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+            val s = UiKit.dp(context, 26f)
+            layoutParams = LinearLayout.LayoutParams(s, s)
+            setOnClickListener {
+                settingsRoot.visibility = View.GONE
+                panel.visibility = View.VISIBLE
+            }
+        }
+        settingsHeader.addView(sTitle)
+        settingsHeader.addView(sClose)
+        settingsRoot.addView(settingsHeader)
 
         val inner = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         buildSettingsContent(inner)
@@ -128,14 +166,13 @@ class FloatMenuView(private val context: Context) {
             height = maxHeight
         })
 
-        // 底部返回按钮独立于滚动区
         val back = UiKit.primaryButton(context, "返回").apply {
             setOnClickListener { showSettings(false) }
         }
         settingsRoot.addView(back, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 36f)
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
         ).apply {
-            topMargin = UiKit.dp(context, 8f)
+            topMargin = UiKit.dp(context, 6f)
         })
         settingsPanel = settingsRoot
 
@@ -191,16 +228,9 @@ class FloatMenuView(private val context: Context) {
     }
 
     private fun buildSettingsContent(settings: LinearLayout) {
-        settings.addView(TextView(context).apply {
-            text = "悬浮窗设置"
-            setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-        })
-
         settings.addView(makeToggle("总开关（采集+绘制）", { OverlaySettings.drawMaster }, { v ->
             OverlaySettings.drawMaster = v
-            if (!v) SkyChaserService.stopService(context)
+            if (v) SkyChaserService.enableCapture(context) else SkyChaserService.disableCapture(context)
         }))
         settings.addView(makeToggle("绘制边界框", { OverlaySettings.drawBox }, { OverlaySettings.drawBox = it }))
         settings.addView(makeToggle("绘制射线", { OverlaySettings.drawRay }, { OverlaySettings.drawRay = it }))
@@ -242,7 +272,7 @@ class FloatMenuView(private val context: Context) {
         settings.addView(TextView(context).apply {
             text = "类别显示"
             setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 4f))
         })
         classNames.forEachIndexed { idx, name ->
@@ -253,27 +283,55 @@ class FloatMenuView(private val context: Context) {
     private fun makeToggle(title: String, getter: () -> Boolean, setter: (Boolean) -> Unit): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 6f))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, UiKit.dp(context, 5f), 0, UiKit.dp(context, 5f))
         }
         val label = TextView(context).apply {
             text = title
             setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val state = TextView(context).apply {
-            text = if (getter()) "开" else "关"
-            setTextColor(if (getter()) Theme.SUCCESS else Theme.WARNING)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        val track = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            val w = UiKit.dp(context, 34f)
+            val h = UiKit.dp(context, 18f)
+            layoutParams = LinearLayout.LayoutParams(w, h)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = h.toFloat()
+                setColor(if (getter()) Theme.ACCENT_ICE else Theme.SECONDARY_DEEP)
+            }
         }
+        val knob = View(context).apply {
+            val d = UiKit.dp(context, 14f)
+            layoutParams = LinearLayout.LayoutParams(d, d).apply {
+                marginStart = if (getter()) UiKit.dp(context, 18f) else UiKit.dp(context, 2f)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (getter()) Theme.BG_DEEP else Theme.TEXT_SECONDARY)
+            }
+        }
+        track.addView(knob)
         row.addView(label)
-        row.addView(state)
+        row.addView(track)
         row.setOnClickListener {
             val nv = !getter()
             setter(nv)
             OverlaySettings.save(context)
-            state.text = if (nv) "开" else "关"
-            state.setTextColor(if (nv) Theme.SUCCESS else Theme.WARNING)
+            track.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = UiKit.dp(context, 18f).toFloat()
+                setColor(if (nv) Theme.ACCENT_ICE else Theme.SECONDARY_DEEP)
+            }
+            (knob.layoutParams as LinearLayout.LayoutParams).marginStart =
+                if (nv) UiKit.dp(context, 18f) else UiKit.dp(context, 2f)
+            knob.requestLayout()
+            knob.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (nv) Theme.BG_DEEP else Theme.TEXT_SECONDARY)
+            }
         }
         return row
     }
@@ -291,13 +349,13 @@ class FloatMenuView(private val context: Context) {
         val label = TextView(context).apply {
             text = title
             setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val valueText = TextView(context).apply {
             text = format(current)
             setTextColor(Theme.ACCENT_ICE)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         }
         titleRow.addView(label)
         titleRow.addView(valueText)
@@ -335,7 +393,7 @@ class FloatMenuView(private val context: Context) {
     }
 
     fun updateCaptureState(active: Boolean, text: String? = null) {
-        status?.text = text ?: if (active) "运行中" else "已停止"
+        status?.text = text ?: if (active) "采集: 运行中" else "采集: 已关闭"
         status?.setTextColor(if (active) Theme.SUCCESS else Theme.TEXT_SECONDARY)
     }
 

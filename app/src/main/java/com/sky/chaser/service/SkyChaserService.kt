@@ -42,7 +42,8 @@ class SkyChaserService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             when (intent?.action) {
-                ACTION_TOGGLE -> toggle()
+                ACTION_ENABLE -> enableCapture()
+                ACTION_DISABLE -> disableCapture()
                 ACTION_RESULT -> {
                     resultCode = intent.getIntExtra(EXTRA_CODE, 0)
                     resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -65,18 +66,19 @@ class SkyChaserService : Service() {
         return START_STICKY
     }
 
-    private fun toggle() {
-        if (active) {
-            stopCapture()
-        } else {
-            val c = resultCode
-            val d = resultData
-            if (c == 0 || d == null) {
-                overlay?.updateCaptureState(false, "需先授权屏幕捕获")
-                return
-            }
-            startCapture(c, d)
+    fun enableCapture() {
+        if (active) return
+        val c = resultCode
+        val d = resultData
+        if (c == 0 || d == null) {
+            overlay?.updateCaptureState(false, "需先授权屏幕捕获")
+            return
         }
+        startCapture(c, d)
+    }
+
+    fun disableCapture() {
+        stopCapture()
     }
 
     private fun startCapture(code: Int, data: Intent) {
@@ -151,7 +153,8 @@ class SkyChaserService : Service() {
     companion object {
         const val CHANNEL = "sky_chaser_service"
         const val NOTI_ID = 1001
-        const val ACTION_TOGGLE = "com.sky.chaser.action.TOGGLE"
+        const val ACTION_ENABLE = "com.sky.chaser.action.ENABLE"
+        const val ACTION_DISABLE = "com.sky.chaser.action.DISABLE"
         const val ACTION_RESULT = "com.sky.chaser.action.RESULT"
         const val ACTION_STOP = "com.sky.chaser.action.STOP"
         const val EXTRA_CODE = "code"
@@ -171,8 +174,12 @@ class SkyChaserService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
         }
 
-        fun toggleCapture(c: Context) {
-            c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_TOGGLE })
+        fun enableCapture(c: Context) {
+            c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_ENABLE })
+        }
+
+        fun disableCapture(c: Context) {
+            c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_DISABLE })
         }
 
         fun stopService(c: Context) {
