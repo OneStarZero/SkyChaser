@@ -12,7 +12,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.sky.chaser.BuildConfig
-import com.sky.chaser.R
 import com.sky.chaser.core.FurryBackgroundView
 import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
@@ -39,7 +38,7 @@ class MainActivity : AppCompatActivity() {
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
-            fadeScrollbars = false
+            isScrollbarFadingEnabled = false
             scrollBarStyle = ScrollView.SCROLLBARS_INSIDE_INSET
             verticalScrollbarThumbDrawable = UiKit.roundedBg(
                 Theme.ACCENT_ICE, UiKit.dp(this@MainActivity, 2f).toFloat(), Theme.ACCENT_LIGHT, 0
@@ -57,17 +56,26 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // 顶栏：兽耳 + 爪印徽章 + 标题
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val badge = FrameLayout(this).apply {
-            background = UiKit.roundedBg(Theme.BG_ELEVATED, UiKit.dp(this@MainActivity, Theme.R14).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(this@MainActivity, 1f))
-            layoutParams = LinearLayout.LayoutParams(UiKit.dp(this@MainActivity, 48f), UiKit.dp(this@MainActivity, 48f))
-            addView(IconView(this@MainActivity, IconView.Kind.EARS, Theme.ACCENT_ICE), FrameLayout.LayoutParams(
-                UiKit.dp(this@MainActivity, 28f), UiKit.dp(this@MainActivity, 28f), Gravity.CENTER
-            ))
+            background = UiKit.roundedBg(
+                Theme.BG_ELEVATED,
+                UiKit.dp(this@MainActivity, Theme.R14).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(this@MainActivity, 1f)
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                UiKit.dp(this@MainActivity, 48f), UiKit.dp(this@MainActivity, 48f)
+            )
+            addView(
+                IconView(this@MainActivity, IconView.Kind.EARS, Theme.ACCENT_ICE),
+                FrameLayout.LayoutParams(
+                    UiKit.dp(this@MainActivity, 28f), UiKit.dp(this@MainActivity, 28f), Gravity.CENTER
+                )
+            )
         }
         headerRow.addView(badge)
 
@@ -82,12 +90,21 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(titleCol)
         content.addView(headerRow)
 
-        // 状态卡片
         val statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(this@MainActivity, 14f), UiKit.dp(this@MainActivity, 12f), UiKit.dp(this@MainActivity, 14f), UiKit.dp(this@MainActivity, 12f))
-            background = UiKit.roundedBg(Theme.BG_SURFACE, UiKit.dp(this@MainActivity, Theme.R12).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(this@MainActivity, 1f))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setPadding(
+                UiKit.dp(this@MainActivity, 14f), UiKit.dp(this@MainActivity, 12f),
+                UiKit.dp(this@MainActivity, 14f), UiKit.dp(this@MainActivity, 12f)
+            )
+            background = UiKit.roundedBg(
+                Theme.BG_SURFACE,
+                UiKit.dp(this@MainActivity, Theme.R12).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(this@MainActivity, 1f)
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
                 topMargin = UiKit.dp(this@MainActivity, 22f)
             }
         }
@@ -107,7 +124,6 @@ class MainActivity : AppCompatActivity() {
         statusCard.addView(permStatus)
         content.addView(statusCard)
 
-        // 启动按钮
         val start = UiKit.primaryButton(this, "启动悬浮窗与识别").apply {
             setOnClickListener {
                 if (!PermissionChecker.canDrawOverlays(this@MainActivity)) {

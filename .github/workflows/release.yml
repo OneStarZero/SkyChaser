@@ -3,8 +3,8 @@ name: SkyChaser Release Build
 on:
   workflow_dispatch:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
 
 concurrency:
   group: skychaser-release-${{ github.ref_name }}
@@ -89,7 +89,6 @@ jobs:
         working-directory: .build_tmp
         run: |
           set -e
-
           GRADLE_FILE=""
           if [ -f app/build.gradle.kts ]; then
             GRADLE_FILE="app/build.gradle.kts"
@@ -105,21 +104,17 @@ jobs:
           sed -i -E 's/isShrinkResources[[:space:]]*=[[:space:]]*(true|false)/isShrinkResources = true/g' "$GRADLE_FILE"
           sed -i -E 's/isShrinkResources[[:space:]]+(true|false)/isShrinkResources true/g' "$GRADLE_FILE"
 
-          # lint off
           if ! grep -q "lint {" "$GRADLE_FILE"; then
             sed -i '0,/android {/s//android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' "$GRADLE_FILE"
           fi
 
-          # packaging excludes
           if ! grep -q "packaging {" "$GRADLE_FILE"; then
             sed -i '0,/android {/s//android {\n    packaging {\n        resources {\n            excludes += setOf(\n                "META-INF\/*.version", "META-INF\/*.md", "META-INF\/*.txt", "META-INF\/*.properties",\n                "META-INF\/AL2.0", "META-INF\/LGPL2.1", "META-INF\/LICENSE*", "META-INF\/NOTICE*",\n                "kotlin-tooling-metadata.json", "**\/*.kotlin_module", "**\/*.kotlin_metadata",\n                "**\/*.kotlin_builtins", "**\/DebugProbesKt.bin", "**\/*.map"\n            )\n        }\n    }/' "$GRADLE_FILE"
           fi
 
-          # splits abi
           sed -i '/^[[:space:]]*splits[[:space:]]*{/,/^[[:space:]]*}/d' "$GRADLE_FILE"
           sed -i '0,/android {/s//android {\n    splits {\n        abi {\n            isEnable = true\n            reset()\n            include("arm64-v8a", "armeabi-v7a")\n            isUniversalApk = false\n        }\n    }/' "$GRADLE_FILE"
 
-          # proguard
           mkdir -p app
           cat >> app/proguard-rules.pro <<'PROGUARD'
           -assumenosideeffects class android.util.Log {
@@ -139,7 +134,6 @@ jobs:
           -repackageclasses 'o'
           PROGUARD
 
-          # gradle.properties
           cat >> gradle.properties <<'PROPS'
           android.enableR8.fullMode=true
           android.nonTransitiveRClass=true

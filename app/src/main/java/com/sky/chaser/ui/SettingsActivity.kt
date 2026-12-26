@@ -42,7 +42,7 @@ class SettingsActivity : AppCompatActivity() {
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
-            fadeScrollbars = false
+            isScrollbarFadingEnabled = false
             scrollBarStyle = ScrollView.SCROLLBARS_INSIDE_INSET
             verticalScrollbarThumbDrawable = UiKit.roundedBg(
                 Theme.ACCENT_ICE, UiKit.dp(this@SettingsActivity, 2f).toFloat(), Theme.ACCENT_LIGHT, 0
@@ -78,15 +78,23 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        // 保留顶部 title + version
         while (container.childCount > 2) container.removeViewAt(2)
 
-        // 实时识别与采集设置
         val liveCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f), UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f))
-            background = UiKit.roundedBg(Theme.BG_SURFACE, UiKit.dp(this@SettingsActivity, Theme.R12).toFloat(), Theme.SECONDARY_DEEP, UiKit.dp(this@SettingsActivity, 1f))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setPadding(
+                UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f),
+                UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 10f)
+            )
+            background = UiKit.roundedBg(
+                Theme.BG_SURFACE,
+                UiKit.dp(this@SettingsActivity, Theme.R12).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(this@SettingsActivity, 1f)
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
                 topMargin = UiKit.dp(this@SettingsActivity, 18f)
             }
         }
@@ -186,7 +194,6 @@ class SettingsActivity : AppCompatActivity() {
         ))
         container.addView(liveCard)
 
-        // 权限管理
         container.addView(UiKit.section(this, "权限管理"))
         val snap = PermissionChecker.snapshot(this)
         snap.toItems().forEach { item ->
@@ -222,7 +229,6 @@ class SettingsActivity : AppCompatActivity() {
             container.addView(row)
         }
 
-        // 应用信息 / 更新检查
         val infoSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, UiKit.dp(this@SettingsActivity, 16f), 0, 0)

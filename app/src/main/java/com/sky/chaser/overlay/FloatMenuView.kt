@@ -25,10 +25,10 @@ import kotlin.math.roundToInt
 class FloatMenuView(private val context: Context) {
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private var root: LinearLayout? = null
+    private var root: FrameLayout? = null
     private var ball: View? = null
     private var mainPanel: LinearLayout? = null
-    private var settingsPanel: LinearLayout? = null
+    private var settingsPanel: FrameLayout? = null
     private var settingsScroll: ScrollView? = null
     private var settingsInner: LinearLayout? = null
     private var status: TextView? = null
@@ -54,7 +54,6 @@ class FloatMenuView(private val context: Context) {
             setBackgroundColor(0x00000000)
         }
 
-        // 悬浮球
         val ballView = FrameLayout(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -63,13 +62,13 @@ class FloatMenuView(private val context: Context) {
             }
             val size = UiKit.dp(context, 44f)
             layoutParams = FrameLayout.LayoutParams(size, size)
-            addView(IconView(context, IconView.Kind.PAW, Theme.ACCENT_ICE), FrameLayout.LayoutParams(
-                UiKit.dp(context, 24f), UiKit.dp(context, 24f), Gravity.CENTER
-            ))
+            addView(
+                IconView(context, IconView.Kind.PAW, Theme.ACCENT_ICE),
+                FrameLayout.LayoutParams(UiKit.dp(context, 24f), UiKit.dp(context, 24f), Gravity.CENTER)
+            )
         }
         ball = ballView
 
-        // 主面板（紧凑）
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 7f), UiKit.dp(context, 10f), UiKit.dp(context, 9f))
@@ -139,10 +138,7 @@ class FloatMenuView(private val context: Context) {
         })
         mainPanel = panel
 
-        // 设置面板（自适应紧凑 + 可见滚动条）
-        val settingsRoot = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 9f), UiKit.dp(context, 6f), UiKit.dp(context, 9f), UiKit.dp(context, 7f))
+        val settingsRoot = FrameLayout(context).apply {
             background = UiKit.roundedBg(
                 Theme.BG_SURFACE,
                 UiKit.dp(context, Theme.R12).toFloat(),
@@ -151,6 +147,14 @@ class FloatMenuView(private val context: Context) {
             )
             layoutParams = FrameLayout.LayoutParams(settingsWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
             visibility = View.GONE
+        }
+
+        val settingsCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiKit.dp(context, 9f), UiKit.dp(context, 6f), UiKit.dp(context, 9f), UiKit.dp(context, 7f))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+            )
         }
 
         val settingsHeader = LinearLayout(context).apply {
@@ -187,7 +191,7 @@ class FloatMenuView(private val context: Context) {
         settingsHeader.addView(backBtn)
         settingsHeader.addView(sTitle)
         settingsHeader.addView(closeSettings)
-        settingsRoot.addView(settingsHeader)
+        settingsCol.addView(settingsHeader)
 
         val inner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -199,17 +203,24 @@ class FloatMenuView(private val context: Context) {
         val scroll = ScrollView(context).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
-            fadeScrollbars = false
+            isScrollbarFadingEnabled = false
             scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
             overScrollMode = View.OVER_SCROLL_NEVER
-            verticalScrollbarThumbDrawable = UiKit.roundedBg(Theme.ACCENT_ICE, UiKit.dp(context, 2f).toFloat(), Theme.ACCENT_LIGHT, 0)
+            verticalScrollbarThumbDrawable = UiKit.roundedBg(
+                Theme.ACCENT_ICE,
+                UiKit.dp(context, 2f).toFloat(),
+                Theme.ACCENT_LIGHT,
+                0
+            )
             addView(inner)
         }
         settingsScroll = scroll
-        settingsRoot.addView(scroll, LinearLayout.LayoutParams(
+        settingsCol.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             maxScrollHeight
         ))
+
+        settingsRoot.addView(settingsCol)
         settingsPanel = settingsRoot
 
         container.addView(ballView)
@@ -235,12 +246,10 @@ class FloatMenuView(private val context: Context) {
         root = container
         runCatching { wm.addView(container, params) }
 
-        // 拖拽仅绑定到顶部栏 / 球，绝不拦截 ScrollView 与 SeekBar
-        attachHeaderDrag(ballView, null, params)
-        attachHeaderDrag(mainHeader, panel, params)
-        attachHeaderDrag(settingsHeader, settingsRoot, params)
+        attachHeaderDrag(ballView, params)
+        attachHeaderDrag(mainHeader, params)
+        attachHeaderDrag(settingsHeader, params)
 
-        // 让悬浮球点击展开主面板
         ballView.setOnClickListener {
             ballView.visibility = View.GONE
             panel.visibility = View.VISIBLE
@@ -252,7 +261,7 @@ class FloatMenuView(private val context: Context) {
         updateCaptureState(OverlaySettings.drawMaster, null)
     }
 
-    private fun attachHeaderDrag(view: View, panelToShow: View?, params: WindowManager.LayoutParams) {
+    private fun attachHeaderDrag(view: View, params: WindowManager.LayoutParams) {
         view.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0
             private var startY = 0
@@ -289,13 +298,7 @@ class FloatMenuView(private val context: Context) {
                     }
 
                     MotionEvent.ACTION_UP -> {
-                        if (!moved) {
-                            if (v == ball) {
-                                v.performClick()
-                            } else {
-                                v.performClick()
-                            }
-                        }
+                        if (!moved) v.performClick()
                         return true
                     }
                 }
@@ -339,7 +342,6 @@ class FloatMenuView(private val context: Context) {
     }
 
     private fun buildSettingsContent(inner: LinearLayout) {
-        // 总开关：控制采集 + 绘制
         inner.addView(UiKit.buildToggleRow(
             context = context,
             title = "总开关（采集+绘制）",
