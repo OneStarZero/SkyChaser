@@ -9,8 +9,8 @@
     <application
         android:name=".SkyApp"
         android:allowBackup="true"
-        android:icon="@drawable/ic_sky_chaser_launcher"
-        android:roundIcon="@drawable/ic_sky_chaser_launcher"
+        android:icon="@drawable/ic_launcher_furry"
+        android:roundIcon="@drawable/ic_launcher_furry"
         android:label="SkyChaser"
         android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">

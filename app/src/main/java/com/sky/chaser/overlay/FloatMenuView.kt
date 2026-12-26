@@ -70,7 +70,7 @@ class FloatMenuView(private val context: Context) {
             val size = UiKit.dp(context, 48f)
             layoutParams = FrameLayout.LayoutParams(size, size)
             addView(
-                IconView(context, IconView.Kind.FURRY_HEAD, Theme.ACCENT_ICE),
+                IconView(context, IconView.Kind.FURRY_BITMAP, Theme.ACCENT_ICE),
                 FrameLayout.LayoutParams(UiKit.dp(context, 34f), UiKit.dp(context, 34f), Gravity.CENTER)
             )
         }
