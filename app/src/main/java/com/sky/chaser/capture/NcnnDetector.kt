@@ -2,7 +2,9 @@ package com.sky.chaser.capture
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.RectF
 import com.sky.chaser.core.AppLogger
+import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.nativebridge.NcnnBridge
 import java.io.File
 
@@ -13,22 +15,30 @@ class NcnnDetector(private val context: Context) {
         const val PARAM_ASSET = "sky_yolov8n.param"
         const val BIN_ASSET = "sky_yolov8n.bin"
         const val INPUT_SIZE = 640
-
-        // 对应 sky_data.yaml 固定 7 类顺序
-        const val CLS_RED_CANDLE = 3
-        const val CLS_WHITE_CANDLE = 5
-        const val CLS_WING_LIGHT = 6
     }
 
+    private var classNames: Array<String> = emptyArray()
     private var handle: Long = 0L
     private var initialized = false
 
-    @Synchronized
-    private fun ensureInit(): Boolean {
-        if (initialized && handle != 0L) return true
+    init {
+        try {
+            ClassConfig.load(context)
+            classNames = ClassConfig.getDisplayNames()
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "ClassConfig load failed: ${t.message}")
+        }
+        initialized = initNative()
+    }
+
+    private fun initNative(): Boolean {
         return try {
             val param = syncAsset(PARAM_ASSET)
             val bin = syncAsset(BIN_ASSET)
+            if (param == null || bin == null) {
+                AppLogger.e(TAG, "模型文件缺失：$PARAM_ASSET / $BIN_ASSET")
+                return false
+            }
             val h = NcnnBridge.nativeInit(
                 param.absolutePath,
                 bin.absolutePath,
@@ -36,11 +46,10 @@ class NcnnDetector(private val context: Context) {
                 INPUT_SIZE
             )
             if (h == 0L) {
-                AppLogger.e(TAG, "nativeInit failed")
+                AppLogger.e(TAG, "NcnnBridge.nativeInit failed")
                 false
             } else {
                 handle = h
-                initialized = true
                 AppLogger.i(TAG, "NCNN ready, classes=${ClassConfig.size()}")
                 true
             }
@@ -50,29 +59,30 @@ class NcnnDetector(private val context: Context) {
         }
     }
 
-    private fun syncAsset(name: String): File {
-        val dest = File(context.filesDir, name)
-        context.assets.open(name).use { input ->
-            val srcLen = input.available().toLong()
-            if (!dest.exists() || dest.length() != srcLen) {
-                val tmp = File(context.filesDir, "$name.tmp")
-                tmp.outputStream().use { out -> input.copyTo(out, 64 * 1024) }
-                if (dest.exists()) dest.delete()
-                if (!tmp.renameTo(dest)) {
-                    tmp.copyTo(dest, overwrite = true)
-                    tmp.delete()
+    private fun syncAsset(name: String): File? {
+        return try {
+            val dest = File(context.filesDir, name)
+            context.assets.open(name).use { input ->
+                val srcLen = input.available().toLong()
+                if (!dest.exists() || dest.length() != srcLen) {
+                    val tmp = File(context.filesDir, "$name.tmp")
+                    tmp.outputStream().use { out -> input.copyTo(out, 64 * 1024) }
+                    if (dest.exists()) dest.delete()
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
                 }
             }
+            dest
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "copy asset $name failed: ${t.message}")
+            null
         }
-        return dest
     }
 
-    /**
-     * 输入 Bitmap → 检测结果（坐标归一化 0..1）
-     * 若 service 里调用的是 detect(frame: CaptureFrame, ...)，加一个同名重载转发到 detect(frame.bitmap, ...) 即可。
-     */
-    fun detect(bitmap: Bitmap, confThreshold: Float, iouThreshold: Float): List<DetectedObject> {
-        if (!ensureInit()) return emptyList()
+    fun detect(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
+        if (!initialized || handle == 0L) return emptyList()
 
         val src = if (bitmap.config == Bitmap.Config.ARGB_8888) {
             bitmap
@@ -81,7 +91,12 @@ class NcnnDetector(private val context: Context) {
         }
 
         val raw: FloatArray? = try {
-            NcnnBridge.nativeDetect(handle, src, confThreshold, iouThreshold)
+            NcnnBridge.nativeDetect(
+                handle,
+                src,
+                OverlaySettings.confidence,
+                OverlaySettings.iou
+            )
         } catch (t: Throwable) {
             AppLogger.e(TAG, "detect error: ${t.message}")
             null
@@ -90,9 +105,10 @@ class NcnnDetector(private val context: Context) {
 
         val w = src.width.toFloat()
         val h = src.height.toFloat()
-        val result = ArrayList<DetectedObject>(raw.size / 6)
-
+        val out = mutableListOf<DetectedObject>()
+        var id = 1
         var i = 0
+
         while (i + 5 < raw.size) {
             val cls = raw[i].toInt()
             val score = raw[i + 1]
@@ -103,80 +119,85 @@ class NcnnDetector(private val context: Context) {
             i += 6
 
             if (cls < 0 || cls >= ClassConfig.size()) continue
+            if (x2 <= x1 || y2 <= y1) continue
 
-            val status = when (cls) {
-                CLS_RED_CANDLE, CLS_WHITE_CANDLE ->
-                    candleStatus(src, x1, y1, x2, y2)
-                CLS_WING_LIGHT -> "可收集"
-                else -> null
-            }
+            val rect = RectF(x1, y1, x2, y2)
+            val displayName = classNames.getOrElse(cls) { "未知" }
 
-            result.add(buildObject(cls, score, x1, y1, x2, y2, status))
+            out.add(
+                DetectedObject(
+                    id = id++,
+                    classId = cls,
+                    name = displayName,
+                    status = computeStatus(cls, rect, src),
+                    confidence = score,
+                    bbox = rect,
+                    centerX = rect.centerX(),
+                    centerY = rect.centerY()
+                )
+            )
         }
-        return result
+
+        return out.take(OverlaySettings.maxObjects)
     }
 
-    // ⚠️ 唯一需要对齐 DetectedObject 定义的地方
-    private fun buildObject(
-        cls: Int,
-        score: Float,
-        x1: Float,
-        y1: Float,
-        x2: Float,
-        y2: Float,
-        status: String?
-    ): DetectedObject = DetectedObject(
-        cls = cls,
-        score = score,
-        x1 = x1,
-        y1 = y1,
-        x2 = x2,
-        y2 = y2,
-        status = status
-    )
+    private fun computeStatus(cls: Int, rect: RectF, bitmap: Bitmap): String {
+        return when {
+            ClassConfig.isCandleClass(cls) -> candleStatus(rect, bitmap)
+            ClassConfig.isWingClass(cls) -> "可收集"
+            else -> ""
+        }
+    }
 
-    private fun candleStatus(bmp: Bitmap, x1: Float, y1: Float, x2: Float, y2: Float): String {
-        val w = bmp.width
-        val h = bmp.height
-        val l = (x1 * w).toInt().coerceIn(0, w - 1)
-        val t = (y1 * h).toInt().coerceIn(0, h - 1)
-        val r = (x2 * w).toInt().coerceIn(l + 1, w)
-        val b = (y2 * h).toInt().coerceIn(t + 1, h)
+    private fun candleStatus(rect: RectF, bitmap: Bitmap): String {
+        val w = bitmap.width
+        val h = bitmap.height
+        val left = (rect.left * w).toInt().coerceIn(0, w - 1)
+        val top = (rect.top * h).toInt().coerceIn(0, h - 1)
+        val right = (rect.right * w).toInt().coerceIn(left + 1, w)
+        val bottom = (rect.bottom * h).toInt().coerceIn(top + 1, h)
 
-        val stepX = maxOf(1, (r - l) / 8)
-        val stepY = maxOf(1, (b - t) / 8)
-        var count = 0
-        var bright = 0
-        var warm = 0
-        var dark = 0
+        val cx = (left + (right - left) * 0.5f).toInt().coerceIn(left, right - 1)
+        val midY = (top + (bottom - top) * 0.55f).toInt().coerceIn(top, bottom - 1)
 
-        var y = t
-        while (y < b) {
-            var x = l
-            while (x < r) {
-                val c = bmp.getPixel(x, y)
-                val r8 = (c shr 16) and 0xFF
-                val g8 = (c shr 8) and 0xFF
-                val b8 = c and 0xFF
-                val lum = (r8 * 30 + g8 * 59 + b8 * 11) / 100
-                if (lum >= 150) bright++
-                if (lum <= 45) dark++
-                if (r8 >= 160 && r8 - g8 >= 20 && g8 >= b8) warm++
-                count++
+        var flame = false
+        val sampleY = maxOf(1, (bottom - top) / 6)
+        var y = top
+        while (y < midY) {
+            val c = bitmap.getPixel(cx, y)
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val luma = (r * 299 + g * 587 + b * 114) / 1000
+            if (luma >= 170 && r >= 150) flame = true
+            y += sampleY
+        }
+
+        var sumR = 0
+        var sumG = 0
+        var sumB = 0
+        var n = 0
+        val stepX = maxOf(1, (right - left) / 6)
+        val stepY = maxOf(1, (bottom - top) / 6)
+        y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val c = bitmap.getPixel(x, y)
+                sumR += (c shr 16) and 0xFF
+                sumG += (c shr 8) and 0xFF
+                sumB += c and 0xFF
+                n++
                 x += stepX
             }
             y += stepY
         }
+        if (n == 0) return "未点燃"
 
-        if (count == 0) return "未点燃"
-
-        val brightRatio = bright.toFloat() / count
-        val warmRatio = warm.toFloat() / count
-        val darkRatio = dark.toFloat() / count
-
+        val lumaMid = ((sumR / n) * 299 + (sumG / n) * 587 + (sumB / n) * 114) / 1000
         return when {
-            brightRatio >= 0.30f && (warmRatio >= 0.15f || brightRatio >= 0.50f) -> "已点燃"
-            darkRatio >= 0.60f -> "已收集"
+            lumaMid < 70 -> "已收集"
+            flame -> "已点燃"
             else -> "未点燃"
         }
     }

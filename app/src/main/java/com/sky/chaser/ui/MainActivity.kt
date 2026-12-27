@@ -12,7 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import android.app.Activity
 import com.sky.chaser.BuildConfig
 import com.sky.chaser.R
 import com.sky.chaser.core.AppLogger
@@ -24,7 +24,7 @@ import com.sky.chaser.core.UiKit
 import com.sky.chaser.permission.PermissionChecker
 import com.sky.chaser.service.SkyChaserService
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private lateinit var permStatus: TextView
     private lateinit var content: LinearLayout
