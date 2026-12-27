@@ -311,7 +311,7 @@ class FloatMenuView(private val context: Context) {
             gravity = Gravity.TOP or Gravity.START
             x = baseX
             y = baseY
-            alpha = OverlaySettings.panelAlpha.coerceIn(0.75f, 1.0f)
+            alpha = OverlaySettings.panelAlpha.coerceIn(0.60f, 1.0f)
             if (keepScreenOn) flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         }
         lp = params
@@ -761,13 +761,13 @@ class FloatMenuView(private val context: Context) {
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "面板不透明度",
-            min = 0.75f,
+            min = 0.60f,
             max = 1.0f,
             current = OverlaySettings.panelAlpha,
             compact = true,
             format = { "${(it * 100).roundToInt()}%" },
             onChange = {
-                OverlaySettings.panelAlpha = it.coerceIn(0.75f, 1.0f)
+                OverlaySettings.panelAlpha = it.coerceIn(0.60f, 1.0f)
                 lp?.alpha = OverlaySettings.panelAlpha
                 root?.let { r -> lp?.let { p -> wm.updateViewLayout(r, p) } }
                 OverlaySettings.notifyChanged()

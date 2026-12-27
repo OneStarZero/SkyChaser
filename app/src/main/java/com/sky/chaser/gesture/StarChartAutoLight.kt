@@ -14,7 +14,7 @@ object StarChartAutoLight {
     private const val MAX_PAGES = 12
 
     // 全部星盘节奏放慢 10 倍
-    private const val SLOW_FACTOR = 10L
+    private const val SLOW_FACTOR = 5L
 
     // 3 列 × 5 行矩阵
     private val GRID_ROW_Y_RATIOS = floatArrayOf(0.27f, 0.49f, 0.70f)
