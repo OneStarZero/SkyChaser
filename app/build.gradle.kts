@@ -34,6 +34,7 @@ android {
         versionName = appVersionName
 
         ndk {
+            // 保持单 ABI，不拆 APK
             abiFilters += listOf("arm64-v8a")
         }
     }
@@ -42,25 +43,25 @@ android {
         buildConfig = true
     }
 
+    // 不再排除 tflite / param / bin，允许 aapt 压缩模型资源以减小 APK
+    // TFLiteDetector 和 NcnnDetector 都通过流读取 assets，压缩后仍可正常加载
     androidResources {
-        noCompress += listOf("tflite", "param", "bin")
+        noCompress.clear()
     }
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // 压缩 .so，进一步减小 APK 体积
+            useLegacyPackaging = true
         }
-    }
-
-    signingConfigs {
-        create("release") {
-            val sf = project.findProperty("SKY_STORE_FILE") as String?
-            if (sf != null) {
-                storeFile = file(sf)
-                storePassword = project.findProperty("SKY_STORE_PASSWORD") as String?
-                keyAlias = project.findProperty("SKY_KEY_ALIAS") as String?
-                keyPassword = project.findProperty("SKY_KEY_PASSWORD") as String?
-            }
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.kotlin_module",
+                "/META-INF/*.kotlin_metadata",
+                "/META-INF/*.kotlin_builtins",
+                "/META-INF/*.version"
+            )
         }
     }
 
@@ -72,8 +73,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isCrunchPngs = true
+            isDebuggable = false
+            isJniDebuggable = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -90,6 +94,11 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        freeCompilerArgs += listOf(
+            "-Xno-param-assertions",
+            "-Xno-call-assertions",
+            "-Xno-receiver-assertions"
+        )
     }
 }
 

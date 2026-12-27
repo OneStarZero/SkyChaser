@@ -12,10 +12,13 @@ concurrency:
   group: skychaser-release-${{ github.ref_name }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout Source
@@ -47,6 +50,7 @@ jobs:
             N=$(grep -oP "rootProject\.name\s*=\s*['\"]\K[^'\"]+" settings.gradle | head -1 || true)
             [ -n "$N" ] && PROJECT_NAME="$N"
           fi
+
           MAJOR=0; MINOR=0; PATCH=0; SUFFIX=""; CODE=1
           if [ -f version.properties ]; then
             while IFS='=' read -r k v; do
@@ -59,10 +63,27 @@ jobs:
               esac
             done < version.properties
           fi
+
+          # 去掉可能存在的空白/回车
+          MAJOR=$(printf '%s' "$MAJOR" | tr -d '[:space:]')
+          MINOR=$(printf '%s' "$MINOR" | tr -d '[:space:]')
+          PATCH=$(printf '%s' "$PATCH" | tr -d '[:space:]')
+          SUFFIX=$(printf '%s' "$SUFFIX" | tr -d '[:space:]')
+          CODE=$(printf '%s' "$CODE" | tr -d '[:space:]')
+
           VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}${SUFFIX}"
+
+          CREATE_RELEASE="false"
+          if [ -z "$SUFFIX" ]; then
+            CREATE_RELEASE="true"
+          fi
+
           echo "project=${PROJECT_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+          echo "suffix=${SUFFIX}" >> "$GITHUB_OUTPUT"
+          echo "create_release=${CREATE_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME} suffix=[${SUFFIX}] create_release=${CREATE_RELEASE}"
 
       - name: Decode Keystore
         shell: bash
@@ -94,6 +115,7 @@ jobs:
           cd "$RUNNER_TEMP"
           rm -rf ncnn-src ncnn-build ncnn-install
           git clone --depth 1 https://github.com/Tencent/ncnn.git ncnn-src
+
           cmake -S ncnn-src -B ncnn-build \
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
@@ -108,17 +130,21 @@ jobs:
             -DNCNN_PYTHON=OFF \
             -DNCNN_OPENMP=ON \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
+
           cmake --build ncnn-build --parallel
           cmake --install ncnn-build
 
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include"
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib"
-          cp -r "$RUNNER_TEMP/ncnn-install/include/ncnn" "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include/"
-          cp "$RUNNER_TEMP/ncnn-install/lib/libncnn.a" "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib/"
+          cp -r "$RUNNER_TEMP/ncnn-install/include/ncnn" \
+            "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include/"
+          cp "$RUNNER_TEMP/ncnn-install/lib/libncnn.a" \
+            "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib/"
+
           ls -lh "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib/libncnn.a"
           ls "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include/ncnn" | head
 
-      - name: Bundle libomp
+      - name: Bundle libomp and libc++_shared
         shell: bash
         run: |
           set -e
@@ -126,44 +152,87 @@ jobs:
           OMP=$(find "$NDK_DIR" -name 'libomp.so' 2>/dev/null | grep -a 'aarch64' | head -n 1 || true)
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
           cp "$OMP" "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libomp.so"
+
           CXX=$(find "$NDK_DIR" -name 'libc++_shared.so' 2>/dev/null | grep -a 'aarch64' | head -n 1 || true)
           if [ -n "$CXX" ]; then
             cp "$CXX" "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libc++_shared.so"
           fi
+
           ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/"
 
       - name: Build Release APK
         shell: bash
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -e
           chmod +x gradlew
           sed -i '1s|^#!.*|#!/usr/bin/env bash|' gradlew
+
           ./gradlew :app:assembleRelease \
             --no-daemon \
             --stacktrace \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
-            -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
-            -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
-            -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD" \
+            -PSKY_STORE_FILE="$RUNNER_TEMP/release.keystore" \
+            -PSKY_STORE_PASSWORD="$KEYSTORE_PASSWORD" \
+            -PSKY_KEY_ALIAS="$KEY_ALIAS" \
+            -PSKY_KEY_PASSWORD="$KEY_PASSWORD"
 
-      - name: Collect APK
+      - name: Collect APK and Mapping
         shell: bash
         run: |
           set -e
           PROJECT="${{ steps.meta.outputs.project }}"
           VERSION="${{ steps.meta.outputs.version }}"
           mkdir -p out_apks
+
           APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
           [ -z "$APK" ] && { echo "No APK produced"; exit 1; }
           cp "$APK" "out_apks/${PROJECT}-${VERSION}.apk"
 
-      - name: Upload APK
+          MAPPING="app/build/outputs/mapping/release/mapping.txt"
+          if [ -f "$MAPPING" ]; then
+            cp "$MAPPING" "out_apks/${PROJECT}-${VERSION}-mapping.txt"
+          fi
+
+          ls -lh out_apks
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apk
           path: out_apks/*.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload Mapping Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-mapping
+          path: out_apks/*-mapping.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Create or Update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.create_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ steps.meta.outputs.project }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "${PROJECT} ${TAG}" \
+              --generate-notes
+          fi
+          gh release upload "$TAG" out_apks/*.apk --clobber
 
       - name: Cleanup
         if: always()
