@@ -275,6 +275,10 @@ class SkyChaserService : Service() {
                     if (mgr != null) mgr.releaseFrameBitmap(frame.bitmap) else runCatching { frame.bitmap.recycle() }
                     break
                 }
+
+                // 当前帧已取走，立刻预取下一帧，让采集与推理流水线重叠
+                mgr?.requestFrame()
+
                 try {
                     val raw = when (OverlaySettings.engine) {
                         Engine.TFLITE -> tfliteDetector.detect(frame.bitmap, frame.frameIndex)

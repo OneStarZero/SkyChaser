@@ -40,12 +40,14 @@ class TfliteDetector(private val context: Context) {
     private val inputBuffer: ByteBuffer
     private val inputFloatBuffer: FloatBuffer?
     private val inputFloats: FloatArray?
+    private val inputBytes: ByteArray?
+
     private val outputBuffer: ByteBuffer
     private val outputFloats: FloatBuffer
 
     private val scaledBitmap: Bitmap
     private val scaledCanvas: Canvas
-    private val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val srcRect = Rect()
     private val dstRect: Rect
     private val scaledPixels: IntArray
@@ -117,13 +119,11 @@ class TfliteDetector(private val context: Context) {
                     numBoxes = d1
                 }
                 d1 < d2 -> {
-                    // [1, channels, boxes]
                     channelFirst = true
                     channels = d1
                     numBoxes = d2
                 }
                 else -> {
-                    // [1, boxes, channels]
                     channelFirst = false
                     channels = d2
                     numBoxes = d1
@@ -138,10 +138,12 @@ class TfliteDetector(private val context: Context) {
         outputClassCount = (channels - 4).coerceAtLeast(0).coerceAtMost(classCount)
 
         val bpc = if (isFloatInput) 4 else 1
-        inputBuffer = ByteBuffer.allocateDirect(inW * inH * 3 * bpc)
+        val inputElements = inW * inH * 3
+        inputBuffer = ByteBuffer.allocateDirect(inputElements * bpc)
             .order(ByteOrder.nativeOrder())
         inputFloatBuffer = if (isFloatInput) inputBuffer.asFloatBuffer() else null
-        inputFloats = if (isFloatInput) FloatArray(inW * inH * 3) else null
+        inputFloats = if (isFloatInput) FloatArray(inputElements) else null
+        inputBytes = if (!isFloatInput) ByteArray(inputElements) else null
 
         outputBuffer = ByteBuffer.allocateDirect(outTensor.numBytes())
             .order(ByteOrder.nativeOrder())
@@ -161,10 +163,6 @@ class TfliteDetector(private val context: Context) {
         )
     }
 
-    /**
-     * 通过流读取 assets，避免 aapt 压缩 asset 时 openFd 抛出
-     * "This file can not be opened as a file descriptor; it is probably compressed"。
-     */
     private fun loadModel(assetName: String): ByteBuffer {
         val bytes = context.assets.open(assetName).use { it.readBytes() }
         val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
@@ -182,9 +180,13 @@ class TfliteDetector(private val context: Context) {
     fun detect(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
         if (closed) return emptyList()
         return try {
-            srcRect.set(0, 0, bitmap.width, bitmap.height)
-            scaledCanvas.drawBitmap(bitmap, srcRect, dstRect, scalePaint)
-            scaledBitmap.getPixels(scaledPixels, 0, inW, 0, 0, inW, inH)
+            if (bitmap.width == inW && bitmap.height == inH) {
+                bitmap.getPixels(scaledPixels, 0, inW, 0, 0, inW, inH)
+            } else {
+                srcRect.set(0, 0, bitmap.width, bitmap.height)
+                scaledCanvas.drawBitmap(bitmap, srcRect, dstRect, scalePaint)
+                scaledBitmap.getPixels(scaledPixels, 0, inW, 0, 0, inW, inH)
+            }
 
             fillInputBuffer()
 
@@ -200,11 +202,9 @@ class TfliteDetector(private val context: Context) {
     }
 
     private fun fillInputBuffer() {
-        val buf = inputBuffer
         val pixels = scaledPixels
         val n = pixels.size
 
-        buf.rewind()
         if (isFloatInput) {
             val arr = inputFloats!!
             if (isNchw) {
@@ -230,28 +230,32 @@ class TfliteDetector(private val context: Context) {
             val fb = inputFloatBuffer!!
             fb.clear()
             fb.put(arr, 0, arr.size)
-            fb.clear()
-            buf.rewind()
+            inputBuffer.rewind()
         } else {
+            val bytes = inputBytes!!
             if (isNchw) {
+                var p = 0
                 for (i in 0 until n) {
-                    buf.put(((pixels[i] shr 16) and 0xFF).toByte())
+                    bytes[p++] = ((pixels[i] shr 16) and 0xFF).toByte()
                 }
                 for (i in 0 until n) {
-                    buf.put(((pixels[i] shr 8) and 0xFF).toByte())
+                    bytes[p++] = ((pixels[i] shr 8) and 0xFF).toByte()
                 }
                 for (i in 0 until n) {
-                    buf.put((pixels[i] and 0xFF).toByte())
+                    bytes[p++] = (pixels[i] and 0xFF).toByte()
                 }
             } else {
+                var p = 0
                 for (i in 0 until n) {
-                    val p = pixels[i]
-                    buf.put(((p shr 16) and 0xFF).toByte())
-                    buf.put(((p shr 8) and 0xFF).toByte())
-                    buf.put((p and 0xFF).toByte())
+                    val px = pixels[i]
+                    bytes[p++] = ((px shr 16) and 0xFF).toByte()
+                    bytes[p++] = ((px shr 8) and 0xFF).toByte()
+                    bytes[p++] = (px and 0xFF).toByte()
                 }
             }
-            buf.rewind()
+            inputBuffer.rewind()
+            inputBuffer.put(bytes)
+            inputBuffer.rewind()
         }
     }
 
@@ -508,6 +512,7 @@ class TfliteDetector(private val context: Context) {
         if (closed) return
         closed = true
         runCatching { interpreter.close() }
+        runCatching { scaledBitmap.recycle() }
         modelBuffer = null
     }
 }

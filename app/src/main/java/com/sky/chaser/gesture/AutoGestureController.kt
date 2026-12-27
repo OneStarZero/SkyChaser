@@ -15,12 +15,16 @@ import com.sky.chaser.core.OverlaySettings
 object AutoGestureController {
 
     private const val TAG = "AutoGesture"
-    private const val TAP_COOLDOWN_MS = 1000L
-    private const val SAME_TARGET_RADIUS = 120f
-    private const val SAME_TARGET_COOLDOWN_MS = 2500L
 
-    private const val LOST_TIMEOUT_MS = 15000L
-    private const val LOST_RETURN_COOLDOWN_MS = 30000L
+    // 全部手势节奏放慢 10 倍；要恢复/微调只改这里
+    private const val SLOW_FACTOR = 10L
+
+    private const val TAP_COOLDOWN_MS = 1000L * SLOW_FACTOR
+    private const val SAME_TARGET_RADIUS = 120f
+    private const val SAME_TARGET_COOLDOWN_MS = 2500L * SLOW_FACTOR
+
+    private const val LOST_TIMEOUT_MS = 15000L * SLOW_FACTOR
+    private const val LOST_RETURN_COOLDOWN_MS = 30000L * SLOW_FACTOR
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -189,8 +193,8 @@ object AutoGestureController {
         SkyAccessibilityService.tap(x, y)
         mainHandler.postDelayed({
             SkyAccessibilityService.tap(x, y)
-            mainHandler.postDelayed({ returningHome = false }, 1500L)
-        }, 450L)
+            mainHandler.postDelayed({ returningHome = false }, 1500L * SLOW_FACTOR)
+        }, 450L * SLOW_FACTOR)
     }
 
     private fun ensureMetrics(context: Context) {

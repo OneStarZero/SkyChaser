@@ -13,20 +13,23 @@ object StarChartAutoLight {
     private const val TAG = "StarChart"
     private const val MAX_PAGES = 12
 
+    // 全部星盘节奏放慢 10 倍
+    private const val SLOW_FACTOR = 10L
+
     // 3 列 × 5 行矩阵
-    private val GRID_COL_X_RATIOS = floatArrayOf(0.27f, 0.49f, 0.70f)
-    private val GRID_ROW_Y_RATIOS = floatArrayOf(0.302f, 0.414f, 0.527f, 0.641f, 0.755f)
+    private val GRID_ROW_Y_RATIOS = floatArrayOf(0.27f, 0.49f, 0.70f)
+    private val GRID_COL_X_RATIOS = floatArrayOf(0.302f, 0.414f, 0.527f, 0.641f, 0.755f)
 
     // 右侧翻页箭头按钮
     private const val PAGE_NEXT_X_RATIO = 0.975f
     private const val PAGE_NEXT_Y_RATIO = 0.50f
 
-    // 点击节奏（太快会点不着火 / 第一次只收心火）
-    private const val TAP_DURATION_MS = 60L
-    private const val DOUBLE_TAP_INTERVAL_MS = 600L
-    private const val CELL_SETTLE_DELAY_MS = 450L
-    private const val PAGE_TURN_CLICK_DELAY_MS = 450L
-    private const val PAGE_TURN_DELAY_MS = 900L
+    // 点击节奏：先收心火，再点火
+    private const val TAP_DURATION_MS = 60L * SLOW_FACTOR
+    private const val DOUBLE_TAP_INTERVAL_MS = 600L * SLOW_FACTOR
+    private const val CELL_SETTLE_DELAY_MS = 450L * SLOW_FACTOR
+    private const val PAGE_TURN_CLICK_DELAY_MS = 450L * SLOW_FACTOR
+    private const val PAGE_TURN_DELAY_MS = 900L * SLOW_FACTOR
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -48,7 +51,7 @@ object StarChartAutoLight {
         AppLogger.i(
             TAG,
             "开始星盘点火 网格=${GRID_COL_X_RATIOS.size}x${GRID_ROW_Y_RATIOS.size} " +
-                "screen=${w}x${h} maxPages=$MAX_PAGES"
+                "screen=${w}x${h} maxPages=$MAX_PAGES slow=${SLOW_FACTOR}x"
         )
         runPage(w, h)
         return true
@@ -113,7 +116,6 @@ object StarChartAutoLight {
         handler.postDelayed({
             if (!running) return@postDelayed
 
-            // 点击右侧圆形按钮翻到下一页
             val x = w * PAGE_NEXT_X_RATIO
             val y = h * PAGE_NEXT_Y_RATIO
             SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)

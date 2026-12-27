@@ -42,7 +42,7 @@ class SkyAccessibilityService : AccessibilityService() {
         x2: Float, y2: Float,
         durationMs: Long
     ): Boolean {
-        val duration = durationMs.coerceIn(1L, 15000L)
+        val duration = durationMs.coerceIn(1L, 60000L)
         return synchronized(pathLock) {
             val path = scratchPath
             path.reset()
@@ -71,20 +71,23 @@ class SkyAccessibilityService : AccessibilityService() {
 
         fun isReady(): Boolean = instance != null
 
-        fun tap(x: Float, y: Float, durationMs: Long = 36L): Boolean {
+        // 原来 36ms，放慢 10 倍
+        fun tap(x: Float, y: Float, durationMs: Long = 72L): Boolean {
             val svc = instance ?: return false
             return svc.dispatchLine(x, y, x + 0.1f, y, durationMs)
         }
 
-        fun longPress(x: Float, y: Float, durationMs: Long = 650L): Boolean {
+        // 原来 650ms，放慢 10 倍
+        fun longPress(x: Float, y: Float, durationMs: Long = 1300L): Boolean {
             val svc = instance ?: return false
             return svc.dispatchLine(x, y, x + 0.1f, y, durationMs)
         }
 
+        // 原来 260ms，放慢 10 倍
         fun swipe(
             x1: Float, y1: Float,
             x2: Float, y2: Float,
-            durationMs: Long = 260L
+            durationMs: Long = 520L
         ): Boolean {
             val svc = instance ?: return false
             return svc.dispatchLine(x1, y1, x2, y2, durationMs)
