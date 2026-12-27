@@ -23,6 +23,7 @@ import com.sky.chaser.core.Engine
 import com.sky.chaser.core.FpsOverlayView
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.gesture.AutoGestureController
+import com.sky.chaser.gesture.StarChartAutoLight
 import com.sky.chaser.overlay.OverlayController
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -96,7 +97,7 @@ class SkyChaserService : Service() {
                 lastDetCount = det
             }
 
-            if (active && OverlaySettings.drawMaster) {
+            if (active && OverlaySettings.drawMaster && !StarChartAutoLight.isRunning()) {
                 val nowMs = System.currentTimeMillis()
                 val predicted = tracker.predict(nowMs)
                 if (predicted.isNotEmpty()) {
@@ -163,6 +164,7 @@ class SkyChaserService : Service() {
     }
 
     private fun stopSelfInternal() {
+        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
         disableCaptureInternal()
         OverlaySettings.removeListener(settingsListener)
         overlay?.detach()
@@ -195,6 +197,7 @@ class SkyChaserService : Service() {
                     AppLogger.w("SkyChaserService", msg)
                     active = false
                     mainHandler.post {
+                        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
                         val mgrRef = capture
                         pendingFrame.getAndSet(null)?.let { mgrRef?.releaseFrameBitmap(it.bitmap) }
                         capture = null
@@ -233,6 +236,7 @@ class SkyChaserService : Service() {
     }
 
     private fun disableCaptureInternal() {
+        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
         active = false
         val mgr = capture
         pendingFrame.getAndSet(null)?.let { mgr?.releaseFrameBitmap(it.bitmap) }
@@ -276,7 +280,6 @@ class SkyChaserService : Service() {
                     break
                 }
 
-                // 当前帧已取走，立刻预取下一帧，让采集与推理流水线重叠
                 mgr?.requestFrame()
 
                 try {
@@ -290,15 +293,19 @@ class SkyChaserService : Service() {
                     val mainObj = tracked.maxByOrNull { it.confidence }
                     mainHandler.post {
                         if (active && OverlaySettings.drawMaster) {
-                            overlay?.submitResult(
-                                DetectionResult(
-                                    frameIndex = frame.frameIndex,
-                                    timestampMs = frame.timestampMs,
-                                    objects = tracked,
-                                    mainObject = mainObj
+                            if (StarChartAutoLight.isRunning()) {
+                                StarChartAutoLight.onDetection(raw)
+                            } else {
+                                overlay?.submitResult(
+                                    DetectionResult(
+                                        frameIndex = frame.frameIndex,
+                                        timestampMs = frame.timestampMs,
+                                        objects = tracked,
+                                        mainObject = mainObj
+                                    )
                                 )
-                            )
-                            AutoGestureController.handle(this@SkyChaserService, raw)
+                                AutoGestureController.handle(this@SkyChaserService, raw)
+                            }
                         }
                     }
                 } catch (t: Throwable) {
@@ -335,6 +342,7 @@ class SkyChaserService : Service() {
     override fun onDestroy() {
         AppLogger.i("SkyChaserService", "onDestroy")
         if (instance === this) instance = null
+        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
         tickerRunning = false
         choreographer.removeFrameCallback(frameCallback)
         mainHandler.removeCallbacksAndMessages(null)
@@ -453,6 +461,16 @@ class SkyChaserService : Service() {
             }
             runCatching {
                 c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_STOP })
+            }
+        }
+
+        fun isCaptureActive(): Boolean = instance?.active == true
+
+        fun setAutoFireUiHidden(c: Context, hidden: Boolean) {
+            val svc = instance ?: return
+            svc.mainHandler.post {
+                svc.overlay?.setUiHidden(hidden)
+                svc.fpsOverlay?.setHidden(hidden)
             }
         }
     }

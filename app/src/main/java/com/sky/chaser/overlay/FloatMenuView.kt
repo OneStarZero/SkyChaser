@@ -38,6 +38,7 @@ class FloatMenuView(private val context: Context) {
     private var status: TextView? = null
     private var captureBtn: TextView? = null
     private var starBtn: TextView? = null
+    private var stopAutoBtn: TextView? = null
     private var lp: WindowManager.LayoutParams? = null
     private var keepScreenOn = false
 
@@ -139,7 +140,6 @@ class FloatMenuView(private val context: Context) {
             topMargin = UiKit.dp(context, 4f)
         })
 
-        // 手势注入总开关
         panel.addView(UiKit.buildToggleRow(
             context = context,
             title = "手势注入",
@@ -178,7 +178,7 @@ class FloatMenuView(private val context: Context) {
             topMargin = UiKit.dp(context, 7f)
         })
 
-        starBtn = UiKit.secondaryButton(context, "一键星盘点火").apply {
+        starBtn = UiKit.secondaryButton(context, "自动送火").apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setOnClickListener { toggleStarChart() }
         }
@@ -294,9 +294,37 @@ class FloatMenuView(private val context: Context) {
         settingsRoot.addView(settingsCol)
         settingsPanel = settingsRoot
 
+        val stopAuto = TextView(context).apply {
+            text = "停止自动送火"
+            setTextColor(Theme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = UiKit.gradientBg(
+                Theme.ERROR,
+                Theme.ERROR,
+                UiKit.dp(context, Theme.R999).toFloat(),
+                UiKit.withAlpha(Theme.ERROR, 0.9f),
+                UiKit.dp(context, 1f)
+            )
+            setPadding(
+                UiKit.dp(context, 16f), UiKit.dp(context, 10f),
+                UiKit.dp(context, 16f), UiKit.dp(context, 10f)
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+            visibility = View.GONE
+            setOnClickListener { StarChartAutoLight.stop() }
+            UiKit.pressScale(this)
+        }
+        stopAutoBtn = stopAuto
+
         container.addView(ballView)
         container.addView(panel)
         container.addView(settingsRoot)
+        container.addView(stopAuto)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -311,7 +339,7 @@ class FloatMenuView(private val context: Context) {
             gravity = Gravity.TOP or Gravity.START
             x = baseX
             y = baseY
-            alpha = OverlaySettings.panelAlpha.coerceIn(0.60f, 1.0f)
+            alpha = OverlaySettings.panelAlpha.coerceIn(0.75f, 1.0f)
             if (keepScreenOn) flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         }
         lp = params
@@ -321,6 +349,7 @@ class FloatMenuView(private val context: Context) {
         attachHeaderDrag(ballView, params)
         attachHeaderDrag(mainHeader, params)
         attachHeaderDrag(settingsHeader, params)
+        attachHeaderDrag(stopAuto, params)
 
         ballView.setOnClickListener {
             UiKit.animateOutAndHide(ballView, context, 120L) {
@@ -344,6 +373,39 @@ class FloatMenuView(private val context: Context) {
         root?.let { runCatching { wm.updateViewLayout(it, p) } }
     }
 
+    fun enterAutoFireMode() {
+        if (stopAutoBtn?.visibility == View.VISIBLE) return
+        ball?.visibility = View.GONE
+        mainPanel?.visibility = View.GONE
+        settingsPanel?.visibility = View.GONE
+        stopAutoBtn?.let {
+            it.visibility = View.VISIBLE
+            UiKit.animateIn(it, context, 180L)
+        }
+        val p = lp
+        if (p != null) {
+            p.x = baseX
+            p.y = baseY
+            root?.let { runCatching { wm.updateViewLayout(it, p) } }
+        }
+        root?.visibility = View.VISIBLE
+    }
+
+    fun exitAutoFireMode() {
+        if (stopAutoBtn?.visibility != View.VISIBLE) {
+            root?.visibility = View.VISIBLE
+            return
+        }
+        stopAutoBtn?.visibility = View.GONE
+        root?.visibility = View.VISIBLE
+        ball?.visibility = View.VISIBLE
+        mainPanel?.visibility = View.GONE
+        settingsPanel?.visibility = View.GONE
+        ball?.let { UiKit.animateIn(it, context, 180L) }
+        rebuildSettingsContent()
+        updateStarButton()
+    }
+
     private fun toggleStarChart() {
         if (StarChartAutoLight.isRunning()) {
             StarChartAutoLight.stop()
@@ -354,26 +416,40 @@ class FloatMenuView(private val context: Context) {
             UiKit.showMessageDialog(context, "无法执行", "请先到系统设置中开启 SkyChaser 无障碍服务。")
             return
         }
+        if (!SkyChaserService.isCaptureActive()) {
+            UiKit.showMessageDialog(context, "无法开始", "请先开启采集，自动送火需要识别光之子位置。")
+            return
+        }
+
         UiKit.showConfirmDialog(
             context,
-            "一键星盘点火",
-            "请先在光遇星盘中开启「列表模式」，并手动切到第一页，然后点击“从第一页开始”。\n" +
-                "程序会依次点击当前页列表中的点火位置，再自动向左滑动翻到下一页。",
-            "从第一页开始"
+            "自动送火",
+            "请先打开好友列表并切到第一页。\n" +
+                "程序会按 3 列 × 5 行自动点开好友，等待 7 秒后根据光之子位置点击点火标志，再等 2 秒退出并处理下一个。\n" +
+                "运行期间会自动隐藏悬浮窗，只留下停止按钮。",
+            "开始"
         ) {
             val ok = StarChartAutoLight.start(context) {
-                starBtn?.post { updateStarButton() }
+                onStarChartFinished()
             }
             if (!ok) {
                 UiKit.showMessageDialog(context, "无法开始", "无障碍服务未开启或正在运行。")
             } else {
+                enterAutoFireMode()
+                SkyChaserService.setAutoFireUiHidden(context, true)
                 updateStarButton()
+                AppLogger.i("FloatMenuView", "自动送火已开启，悬浮窗已隐藏")
             }
         }
     }
 
+    private fun onStarChartFinished() {
+        exitAutoFireMode()
+        SkyChaserService.setAutoFireUiHidden(context, false)
+    }
+
     private fun updateStarButton() {
-        starBtn?.text = if (StarChartAutoLight.isRunning()) "停止星盘点火" else "一键星盘点火"
+        starBtn?.text = if (StarChartAutoLight.isRunning()) "停止自动送火" else "自动送火"
     }
 
     private fun askWingless() {
@@ -761,13 +837,13 @@ class FloatMenuView(private val context: Context) {
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "面板不透明度",
-            min = 0.60f,
+            min = 0.75f,
             max = 1.0f,
             current = OverlaySettings.panelAlpha,
             compact = true,
             format = { "${(it * 100).roundToInt()}%" },
             onChange = {
-                OverlaySettings.panelAlpha = it.coerceIn(0.60f, 1.0f)
+                OverlaySettings.panelAlpha = it.coerceIn(0.75f, 1.0f)
                 lp?.alpha = OverlaySettings.panelAlpha
                 root?.let { r -> lp?.let { p -> wm.updateViewLayout(r, p) } }
                 OverlaySettings.notifyChanged()
@@ -843,6 +919,7 @@ class FloatMenuView(private val context: Context) {
         settingsInner = null
         captureBtn = null
         starBtn = null
+        stopAutoBtn = null
         status = null
         lp = null
     }

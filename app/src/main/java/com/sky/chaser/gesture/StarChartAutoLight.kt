@@ -4,8 +4,11 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import com.sky.chaser.capture.ClassConfig
+import com.sky.chaser.capture.DetectedObject
 import com.sky.chaser.core.AppLogger
 
 object StarChartAutoLight {
@@ -13,30 +16,44 @@ object StarChartAutoLight {
     private const val TAG = "StarChart"
     private const val MAX_PAGES = 12
 
-    // 全部星盘节奏放慢 10 倍
-    private const val SLOW_FACTOR = 5L
+    // 3 列 × 5 行，列优先，与好友列表实际填充顺序一致
+    private val GRID_COL_X_RATIOS = floatArrayOf(0.27f, 0.49f, 0.70f)
+    private val GRID_ROW_Y_RATIOS = floatArrayOf(0.302f, 0.414f, 0.527f, 0.641f, 0.755f)
 
-    // 3 列 × 5 行矩阵
-    private val GRID_ROW_Y_RATIOS = floatArrayOf(0.27f, 0.49f, 0.70f)
-    private val GRID_COL_X_RATIOS = floatArrayOf(0.302f, 0.414f, 0.527f, 0.641f, 0.755f)
-
-    // 右侧翻页箭头按钮
+    // 右侧翻页按钮
     private const val PAGE_NEXT_X_RATIO = 0.975f
     private const val PAGE_NEXT_Y_RATIO = 0.50f
 
-    // 点击节奏：先收心火，再点火
-    private const val TAP_DURATION_MS = 60L * SLOW_FACTOR
-    private const val DOUBLE_TAP_INTERVAL_MS = 600L * SLOW_FACTOR
-    private const val CELL_SETTLE_DELAY_MS = 450L * SLOW_FACTOR
-    private const val PAGE_TURN_CLICK_DELAY_MS = 450L * SLOW_FACTOR
-    private const val PAGE_TURN_DELAY_MS = 900L * SLOW_FACTOR
+    // 手势节奏
+    private const val TAP_DURATION_MS = 360L
+    private const val OPEN_FRIEND_WAIT_MS = 7000L
+    private const val FIRE_TAP_WAIT_MS = 2000L
+    private const val EXIT_WAIT_MS = 1000L
+    private const val PAGE_CLICK_DELAY_MS = 500L
+    private const val PAGE_TURN_WAIT_MS = 900L
+    private const val NO_CHILD_RETRY_MS = 1500L
+    private const val CHILD_FRESH_MS = 5000L
+
+    // 点火标志相对光之子框的位置：人物上方 / 右侧框上边缘
+    private const val FIRE_X_BIAS = 0.0f
+    private const val FIRE_Y_BIAS = 0.025f
 
     private val handler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var running = false
+
     private var page = 0
+    private var col = 0
+    private var row = 0
+    private var screenW = 0
+    private var screenH = 0
     private var onFinished: (() -> Unit)? = null
+
+    @Volatile
+    private var latestChild: DetectedObject? = null
+    @Volatile
+    private var latestChildAt = 0L
 
     fun isRunning(): Boolean = running
 
@@ -44,16 +61,19 @@ object StarChartAutoLight {
         if (running) return false
         if (!SkyAccessibilityService.isReady()) return false
 
+        val (w, h) = screenSize(context.applicationContext)
+        screenW = w
+        screenH = h
         this.onFinished = onFinished
         running = true
         page = 0
-        val (w, h) = screenSize(context.applicationContext)
-        AppLogger.i(
-            TAG,
-            "开始星盘点火 网格=${GRID_COL_X_RATIOS.size}x${GRID_ROW_Y_RATIOS.size} " +
-                "screen=${w}x${h} maxPages=$MAX_PAGES slow=${SLOW_FACTOR}x"
-        )
-        runPage(w, h)
+        col = 0
+        row = 0
+        latestChild = null
+        latestChildAt = 0L
+
+        AppLogger.i(TAG, "开始自动送火 screen=${w}x${h}")
+        nextFriend()
         return true
     }
 
@@ -61,70 +81,144 @@ object StarChartAutoLight {
         if (!running) return
         running = false
         handler.removeCallbacksAndMessages(null)
+        latestChild = null
+        latestChildAt = 0L
         val cb = onFinished
         onFinished = null
-        AppLogger.i(TAG, "停止星盘点火")
-        cb?.invoke()
+        AppLogger.i(TAG, "停止自动送火")
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cb?.invoke()
+        } else {
+            handler.post { cb?.invoke() }
+        }
     }
 
-    private fun runPage(w: Int, h: Int) {
+    /** 由 SkyChaserService 在检测结果回调时调用 */
+    fun onDetection(objects: List<DetectedObject>) {
+        if (!running) return
+        var best: DetectedObject? = null
+        var bestScore = 0f
+        for (i in objects.indices) {
+            val o = objects[i]
+            val cls = o.classId
+            // 兼容 7 类模型的 sky_child/dark_child，以及 person 单类模型
+            if (!ClassConfig.isChildClass(cls) && !ClassConfig.isPersonClass(cls)) continue
+            val w = o.bbox.width()
+            val h = o.bbox.height()
+            val score = o.confidence * (w * h + 0.0001f)
+            if (score > bestScore) {
+                bestScore = score
+                best = o
+            }
+        }
+        if (best != null) {
+            latestChild = best
+            latestChildAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    private fun nextFriend() {
         if (!running) return
         if (page >= MAX_PAGES) {
-            AppLogger.i(TAG, "已达到最大页数 $MAX_PAGES，停止")
+            AppLogger.i(TAG, "达到最大页数 $MAX_PAGES，停止")
             stop()
             return
         }
 
-        AppLogger.i(TAG, "开始第 ${page + 1} 页")
-        var row = 0
-        var col = 0
-
-        fun nextCell() {
-            if (!running) return
-            if (row >= GRID_ROW_Y_RATIOS.size) {
-                turnPage(w, h)
-                return
-            }
-
-            val x = w * GRID_COL_X_RATIOS[col]
-            val y = h * GRID_ROW_Y_RATIOS[row]
-
-            // 第一次点击：可能收心火或触发状态
-            SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)
-
-            // 第二次点击：真正点火
-            handler.postDelayed({
-                if (!running) return@postDelayed
-                SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)
-                handler.postDelayed({
-                    if (!running) return@postDelayed
-                    col++
-                    if (col >= GRID_COL_X_RATIOS.size) {
-                        col = 0
-                        row++
-                    }
-                    nextCell()
-                }, CELL_SETTLE_DELAY_MS)
-            }, DOUBLE_TAP_INTERVAL_MS)
+        // 列优先：一列 5 个，从上到下，再下一列
+        if (col >= GRID_COL_X_RATIOS.size) {
+            turnPage()
+            return
+        }
+        if (row >= GRID_ROW_Y_RATIOS.size) {
+            row = 0
+            col++
+            nextFriend()
+            return
         }
 
-        nextCell()
+        val x = screenW * GRID_COL_X_RATIOS[col]
+        val y = screenH * GRID_ROW_Y_RATIOS[row]
+        row++
+        openFriend(x, y)
     }
 
-    private fun turnPage(w: Int, h: Int) {
+    private fun openFriend(x: Float, y: Float) {
+        if (!running) return
+        latestChild = null
+        latestChildAt = 0L
+        SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)
+        handler.postDelayed({ onFriendOpened() }, OPEN_FRIEND_WAIT_MS)
+    }
+
+    private fun freshChild(): DetectedObject? {
+        val child = latestChild ?: return null
+        if (SystemClock.elapsedRealtime() - latestChildAt > CHILD_FRESH_MS) return null
+        return child
+    }
+
+    private fun onFriendOpened() {
+        if (!running) return
+
+        val child = freshChild()
+        if (child == null) {
+            // 给检测多一次机会，仍没有就认为好友列表已经到末尾
+            handler.postDelayed({
+                if (!running) return@postDelayed
+                val retry = freshChild()
+                if (retry == null) {
+                    AppLogger.i(TAG, "未检测到光之子，判断好友列表已到末尾，停止")
+                    stop()
+                } else {
+                    sendFire(retry)
+                }
+            }, NO_CHILD_RETRY_MS)
+            return
+        }
+
+        sendFire(child)
+    }
+
+    private fun sendFire(child: DetectedObject) {
+        if (!running) return
+
+        val fx = (child.centerX + FIRE_X_BIAS).coerceIn(0.02f, 0.98f) * screenW
+        val fy = (child.bbox.top - FIRE_Y_BIAS).coerceIn(0.02f, 0.98f) * screenH
+
+        AppLogger.i(
+            TAG,
+            "点击点火标志 (${fx.toInt()}, ${fy.toInt()}) " +
+                "child=[${child.bbox.left},${child.bbox.top},${child.bbox.right},${child.bbox.bottom}]"
+        )
+
+        SkyAccessibilityService.tap(fx, fy, TAP_DURATION_MS)
+
+        handler.postDelayed({
+            if (!running) return@postDelayed
+            SkyAccessibilityService.back()
+            handler.postDelayed({
+                if (running) nextFriend()
+            }, EXIT_WAIT_MS)
+        }, FIRE_TAP_WAIT_MS)
+    }
+
+    private fun turnPage() {
         if (!running) return
         handler.postDelayed({
             if (!running) return@postDelayed
 
-            val x = w * PAGE_NEXT_X_RATIO
-            val y = h * PAGE_NEXT_Y_RATIO
-            SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)
-
+            SkyAccessibilityService.tap(
+                screenW * PAGE_NEXT_X_RATIO,
+                screenH * PAGE_NEXT_Y_RATIO,
+                TAP_DURATION_MS
+            )
             page++
+            col = 0
+            row = 0
             handler.postDelayed({
-                if (running) runPage(w, h)
-            }, PAGE_TURN_DELAY_MS)
-        }, PAGE_TURN_CLICK_DELAY_MS)
+                if (running) nextFriend()
+            }, PAGE_TURN_WAIT_MS)
+        }, PAGE_CLICK_DELAY_MS)
     }
 
     private fun screenSize(context: Context): Pair<Int, Int> {

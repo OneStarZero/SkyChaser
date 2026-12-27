@@ -18,6 +18,7 @@ class FpsOverlayView(private val context: Context) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var view: FpsView? = null
     private var lp: WindowManager.LayoutParams? = null
+    private var hidden = false
 
     fun attach() {
         if (view != null) return
@@ -43,6 +44,7 @@ class FpsOverlayView(private val context: Context) {
         runCatching { wm.addView(v, params) }
         view = v
         lp = params
+        v.visibility = if (hidden) View.GONE else View.VISIBLE
     }
 
     /** 兼容旧调用：只更新检测帧率。 */
@@ -53,6 +55,12 @@ class FpsOverlayView(private val context: Context) {
     /** 同时显示采集帧率和检测帧率。 */
     fun update(captureFps: Float, detectFps: Float) {
         view?.setFps(captureFps, detectFps)
+    }
+
+    /** 自动送火期间隐藏 / 恢复 FPS 浮层。 */
+    fun setHidden(hidden: Boolean) {
+        this.hidden = hidden
+        view?.visibility = if (hidden) View.GONE else View.VISIBLE
     }
 
     fun detach() {

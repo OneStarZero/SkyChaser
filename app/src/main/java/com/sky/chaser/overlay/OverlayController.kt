@@ -3,6 +3,7 @@ package com.sky.chaser.overlay
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
+import android.view.View
 import android.view.WindowManager
 import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.core.AppLogger
@@ -71,7 +72,6 @@ class OverlayController(private val context: Context) {
 
     fun submitResult(result: DetectionResult) {
         if (!OverlaySettings.drawMaster) return
-        // 类别过滤统一放在 OverlayView.onDraw 里做，这里不再每帧 filter 新列表
         overlayView?.submit(result.objects, result.mainObject)
     }
 
@@ -81,5 +81,16 @@ class OverlayController(private val context: Context) {
 
     fun updateCaptureState(active: Boolean, text: String? = null) {
         menu?.updateCaptureState(active, text)
+    }
+
+    fun setUiHidden(hidden: Boolean) {
+        if (hidden) {
+            menu?.enterAutoFireMode()
+            overlayView?.submit(emptyList(), null)
+            overlayView?.visibility = View.INVISIBLE
+        } else {
+            menu?.exitAutoFireMode()
+            overlayView?.visibility = View.VISIBLE
+        }
     }
 }
