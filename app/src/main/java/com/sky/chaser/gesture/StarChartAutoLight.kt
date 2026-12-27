@@ -15,13 +15,19 @@ object StarChartAutoLight {
     private const val PAGE_SWIPE_DELAY_MS = 700L
     private const val MAX_PAGES = 12
 
-    // 列表模式点击位置：每行点击 X 比例；如果实际点火按钮在右侧，可改成 0.82f
+    // 列表模式点击 X 比例；如果实际点火按钮在右侧可改为 0.82f
     private const val LIST_TAP_X_RATIO = 0.50f
 
     // 每页列表行纵向分布（从上到下）
     private val LIST_ROW_Y_RATIOS = floatArrayOf(
         0.22f, 0.31f, 0.40f, 0.49f, 0.58f, 0.67f, 0.76f
     )
+
+    // 左滑翻页的位置参数
+    private const val SWIPE_START_X_RATIO = 0.80f
+    private const val SWIPE_END_X_RATIO = 0.20f
+    private const val SWIPE_Y_RATIO = 0.50f
+    private const val SWIPE_DURATION_MS = 300L
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -71,11 +77,12 @@ object StarChartAutoLight {
             if (rowIndex >= LIST_ROW_Y_RATIOS.size) {
                 handler.postDelayed({
                     if (!running) return@postDelayed
-                    // 列表模式向上滑动翻到下一页
+
+                    // 左滑翻到下一页
                     SkyAccessibilityService.swipe(
-                        w * 0.50f, h * 0.78f,
-                        w * 0.50f, h * 0.22f,
-                        300L
+                        w * SWIPE_START_X_RATIO, h * SWIPE_Y_RATIO,
+                        w * SWIPE_END_X_RATIO, h * SWIPE_Y_RATIO,
+                        SWIPE_DURATION_MS
                     )
                     page++
                     handler.postDelayed({ runPage(context) }, PAGE_SWIPE_DELAY_MS)
