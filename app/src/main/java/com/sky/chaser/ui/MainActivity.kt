@@ -12,7 +12,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.app.Activity
 import com.sky.chaser.BuildConfig
 import com.sky.chaser.R
 import com.sky.chaser.core.AppLogger
@@ -72,7 +71,7 @@ class MainActivity : Activity() {
             )
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageBitmap(
-                runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_launcher) }.getOrNull()
+                runCatching { BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher) }.getOrNull()
             )
             setBackgroundResource(0)
         }
