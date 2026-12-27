@@ -29,6 +29,10 @@ object OverlaySettings {
     @Volatile var maxObjects: Int = 15
     @Volatile var panelAlpha: Float = 0.92f
 
+    // 识别引擎：默认 TFLite（FP32 模型）
+    @Volatile var engine: Engine = Engine.TFLITE
+    @Volatile var engineChosen: Boolean = true
+
     val classEnabled = BooleanArray(7) { true }
 
     private val listeners = mutableListOf<() -> Unit>()
@@ -54,6 +58,8 @@ object OverlaySettings {
             anchorYRatio = 0.0f
             maxObjects = 15
             panelAlpha = 0.92f
+            engine = Engine.TFLITE
+            engineChosen = true
             for (i in classEnabled.indices) classEnabled[i] = true
             saveNow(c)
             return
@@ -73,6 +79,9 @@ object OverlaySettings {
         anchorYRatio = p.getFloat("anchor_y_ratio", 0.0f).coerceIn(0f, 0.5f)
         maxObjects = p.getInt("max_objects", 15).coerceIn(1, 30)
         panelAlpha = p.getFloat("panel_alpha", 0.92f).coerceIn(0.75f, 1.0f)
+
+        engine = Engine.fromKey(p.getString("engine", Engine.TFLITE.key))
+        engineChosen = p.getBoolean("engine_chosen", true)
 
         for (i in classEnabled.indices) {
             classEnabled[i] = p.getBoolean("cls_$i", true)
@@ -95,6 +104,8 @@ object OverlaySettings {
             .putFloat("anchor_y_ratio", anchorYRatio)
             .putInt("max_objects", maxObjects)
             .putFloat("panel_alpha", panelAlpha)
+            .putString("engine", engine.key)
+            .putBoolean("engine_chosen", engineChosen)
             .apply()
 
         for (i in classEnabled.indices) {

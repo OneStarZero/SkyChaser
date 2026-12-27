@@ -181,7 +181,7 @@ class MainActivity : Activity() {
                 OverlaySettings.engine = engine
                 OverlaySettings.engineChosen = true
                 OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync()
+                OverlaySettings.saveAsync(this@MainActivity)
                 AppLogger.i("MainActivity", "选择引擎: ${engine.label}")
                 onChosen()
             }

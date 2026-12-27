@@ -12,10 +12,12 @@ import android.os.IBinder
 import android.os.Looper
 import com.sky.chaser.capture.CaptureFrame
 import com.sky.chaser.capture.DetectionResult
+import com.sky.chaser.capture.NcnnDetector
 import com.sky.chaser.capture.ScreenCaptureManager
 import com.sky.chaser.capture.SimpleTracker
 import com.sky.chaser.capture.TfliteDetector
 import com.sky.chaser.core.AppLogger
+import com.sky.chaser.core.Engine
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.overlay.OverlayController
 import java.util.concurrent.Executors
@@ -29,7 +31,13 @@ class SkyChaserService : Service() {
     private val tracker = SimpleTracker()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val detectExecutor = Executors.newSingleThreadExecutor()
-    private val detector by lazy { TfliteDetector(this) }
+
+    private val tfliteDetector by lazy { TfliteDetector(this) }
+    private var ncnnCreated = false
+    private val ncnnDetector: NcnnDetector by lazy {
+        ncnnCreated = true
+        NcnnDetector(this)
+    }
 
     private val pendingFrame = AtomicReference<CaptureFrame?>(null)
     private val detecting = AtomicBoolean(false)
@@ -120,7 +128,7 @@ class SkyChaserService : Service() {
 
     private fun enableCaptureInternal() {
         if (active) {
-            overlay?.updateCaptureState(true, "采集: 运行中")
+            overlay?.updateCaptureState(true, "采集: 运行中 · ${OverlaySettings.engine.label}")
             return
         }
         val c = resultCode
@@ -153,8 +161,8 @@ class SkyChaserService : Service() {
             }
             capture = mgr
             active = true
-            overlay?.updateCaptureState(true, "采集: 运行中")
-            AppLogger.i("SkyChaserService", "采集已启动")
+            overlay?.updateCaptureState(true, "采集: 运行中 · ${OverlaySettings.engine.label}")
+            AppLogger.i("SkyChaserService", "采集已启动，引擎=${OverlaySettings.engine.label}")
         } catch (t: Throwable) {
             overlay?.updateCaptureState(false, "启动采集异常")
             AppLogger.e("SkyChaserService", "启动采集异常", t)
@@ -197,7 +205,10 @@ class SkyChaserService : Service() {
                     break
                 }
                 try {
-                    val raw = detector.detect(frame.bitmap, frame.frameIndex)
+                    val raw = when (OverlaySettings.engine) {
+                        Engine.TFLITE -> tfliteDetector.detect(frame.bitmap, frame.frameIndex)
+                        Engine.NCNN -> ncnnDetector.detect(frame.bitmap, frame.frameIndex)
+                    }
                     val tracked = tracker.update(raw, frame.timestampMs)
                     val mainObj = tracked.maxByOrNull { it.confidence }
                     mainHandler.post {
@@ -234,6 +245,7 @@ class SkyChaserService : Service() {
         disableCaptureInternal()
         overlay?.detach()
         overlay = null
+        if (ncnnCreated) runCatching { ncnnDetector.close() }
         detectExecutor.shutdownNow()
         super.onDestroy()
     }
