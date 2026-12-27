@@ -4,99 +4,179 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import com.sky.chaser.capture.DetectedObject
 import com.sky.chaser.core.AppLogger
+import com.sky.chaser.core.OverlaySettings
 
-object StarChartAutoLight {
+object AutoGestureController {
 
-    private const val TAG = "StarChart"
-    private const val PAGE_TAP_DELAY_MS = 260L
-    private const val PAGE_SWIPE_DELAY_MS = 700L
-    private const val MAX_PAGES = 12
+    private const val TAG = "AutoGesture"
+    private const val TAP_COOLDOWN_MS = 1000L
+    private const val SAME_TARGET_RADIUS = 120f
+    private const val SAME_TARGET_COOLDOWN_MS = 2500L
 
-    // 列表模式点击 X 比例；如果实际点火按钮在右侧可改为 0.82f
-    private const val LIST_TAP_X_RATIO = 0.50f
+    private const val LOST_TIMEOUT_MS = 15000L
+    private const val LOST_RETURN_COOLDOWN_MS = 30000L
 
-    // 每页列表行纵向分布（从上到下）
-    private val LIST_ROW_Y_RATIOS = floatArrayOf(
-        0.22f, 0.31f, 0.40f, 0.49f, 0.58f, 0.67f, 0.76f
-    )
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    // 左滑翻页的位置参数
-    private const val SWIPE_START_X_RATIO = 0.80f
-    private const val SWIPE_END_X_RATIO = 0.20f
-    private const val SWIPE_Y_RATIO = 0.50f
-    private const val SWIPE_DURATION_MS = 300L
+    private var lastTapMs = 0L
+    private var lastTapX = -1f
+    private var lastTapY = -1f
 
-    private val handler = Handler(Looper.getMainLooper())
+    private var lastTargetSeenMs = -1L
+    private var lastLostReturnMs = 0L
+    private var returningHome = false
 
-    @Volatile
-    private var running = false
-    private var page = 0
-    private var onFinished: (() -> Unit)? = null
-
-    fun isRunning(): Boolean = running
-
-    fun start(context: Context, onFinished: () -> Unit = {}): Boolean {
-        if (running) return false
-        if (!SkyAccessibilityService.isReady()) return false
-
-        this.onFinished = onFinished
-        running = true
-        page = 0
-        AppLogger.i(TAG, "开始列表模式星盘点火，最大页数=$MAX_PAGES")
-        runPage(context.applicationContext)
-        return true
+    fun reset() {
+        lastTapMs = 0L
+        lastTapX = -1f
+        lastTapY = -1f
+        lastTargetSeenMs = -1L
+        lastLostReturnMs = 0L
+        returningHome = false
     }
 
-    fun stop() {
-        if (!running) return
-        running = false
-        handler.removeCallbacksAndMessages(null)
-        val cb = onFinished
-        onFinished = null
-        AppLogger.i(TAG, "停止列表模式星盘点火")
-        cb?.invoke()
-    }
+    fun handle(context: Context, objects: List<DetectedObject>) {
+        if (!OverlaySettings.autoGestureEnabled) return
+        if (!SkyAccessibilityService.isReady()) return
+        if (StarChartAutoLight.isRunning()) return
 
-    private fun runPage(context: Context) {
-        if (!running) return
-        if (page >= MAX_PAGES) {
-            AppLogger.i(TAG, "已达到最大页数 $MAX_PAGES，停止")
-            stop()
+        val now = SystemClock.elapsedRealtime()
+        val (screenW, screenH) = screenSize(context)
+        val margin = dp(context, 16f)
+        val safeLeft = margin.toFloat()
+        val safeRight = (screenW - margin).coerceAtLeast(margin).toFloat()
+        val statusBar = statusBarHeight(context)
+        val navBar = navBarHeight(context)
+        val safeTop = (statusBar + margin).toFloat()
+        val safeBottom = (screenH - navBar - margin).coerceAtLeast(statusBar + margin).toFloat()
+
+        val target = pickTarget(
+            objects,
+            screenW.toFloat(),
+            screenH.toFloat(),
+            safeLeft,
+            safeRight,
+            safeTop,
+            safeBottom
+        )
+
+        if (target == null) {
+            if (lastTargetSeenMs < 0L) lastTargetSeenMs = now
+            if (now - lastTargetSeenMs >= LOST_TIMEOUT_MS &&
+                now - lastLostReturnMs >= LOST_RETURN_COOLDOWN_MS
+            ) {
+                lastLostReturnMs = now
+                AppLogger.i(TAG, "连续 ${LOST_TIMEOUT_MS / 1000}s 无目标，尝试右上角双击回遇境")
+                tapTopRightTwice(context, screenW, screenH, statusBar)
+            }
             return
         }
 
-        val (w, h) = screenSize(context)
-        val tapX = w * LIST_TAP_X_RATIO
-        var rowIndex = 0
+        lastTargetSeenMs = now
 
-        fun nextTap() {
-            if (!running) return
-            if (rowIndex >= LIST_ROW_Y_RATIOS.size) {
-                handler.postDelayed({
-                    if (!running) return@postDelayed
+        if (returningHome) return
+        if (now - lastTapMs < TAP_COOLDOWN_MS) return
 
-                    // 左滑翻到下一页
-                    SkyAccessibilityService.swipe(
-                        w * SWIPE_START_X_RATIO, h * SWIPE_Y_RATIO,
-                        w * SWIPE_END_X_RATIO, h * SWIPE_Y_RATIO,
-                        SWIPE_DURATION_MS
-                    )
-                    page++
-                    handler.postDelayed({ runPage(context) }, PAGE_SWIPE_DELAY_MS)
-                }, 260L)
-                return
-            }
+        val x = (target.centerX * screenW).coerceIn(safeLeft, safeRight)
+        val y = (target.centerY * screenH).coerceIn(safeTop, safeBottom)
 
-            val y = h * LIST_ROW_Y_RATIOS[rowIndex]
-            rowIndex++
-            SkyAccessibilityService.tap(tapX, y)
-            handler.postDelayed({ nextTap() }, PAGE_TAP_DELAY_MS)
+        val dx = x - lastTapX
+        val dy = y - lastTapY
+        if (lastTapX >= 0f &&
+            dx * dx + dy * dy < SAME_TARGET_RADIUS * SAME_TARGET_RADIUS &&
+            now - lastTapMs < SAME_TARGET_COOLDOWN_MS
+        ) {
+            return
         }
 
-        nextTap()
+        if (SkyAccessibilityService.tap(x, y)) {
+            lastTapMs = now
+            lastTapX = x
+            lastTapY = y
+            AppLogger.i(
+                TAG,
+                "${actionName(target)} ${target.name} conf=${"%.2f".format(target.confidence)} (${x.toInt()}, ${y.toInt()})"
+            )
+        }
+    }
+
+    private fun pickTarget(
+        objects: List<DetectedObject>,
+        screenW: Float,
+        screenH: Float,
+        safeLeft: Float,
+        safeRight: Float,
+        safeTop: Float,
+        safeBottom: Float
+    ): DetectedObject? {
+        var best: DetectedObject? = null
+        var bestPriority = -1
+
+        for (o in objects) {
+            if (!isActionable(o)) continue
+
+            val cx = o.centerX * screenW
+            val cy = o.centerY * screenH
+            if (cx < safeLeft || cx > safeRight || cy < safeTop || cy > safeBottom) continue
+
+            val p = priorityOf(o)
+            if (p > bestPriority || (p == bestPriority && best != null && o.confidence > best.confidence)) {
+                best = o
+                bestPriority = p
+            }
+        }
+        return best
+    }
+
+    private fun isActionable(o: DetectedObject): Boolean {
+        return when (o.classId) {
+            1 -> OverlaySettings.autoGestureDye
+            2 -> OverlaySettings.autoGestureFlower
+            3, 5 -> OverlaySettings.autoGestureCandle &&
+                o.status != "已点燃" &&
+                o.status != "已收集"
+            6 -> OverlaySettings.autoGestureWing && !OverlaySettings.winglessAccount
+            else -> false
+        }
+    }
+
+    private fun priorityOf(o: DetectedObject): Int {
+        return when (o.classId) {
+            6 -> 100
+            3, 5 -> 80
+            1 -> 60
+            2 -> 50
+            else -> 0
+        }
+    }
+
+    private fun actionName(o: DetectedObject): String {
+        return when (o.classId) {
+            3, 5 -> "自动点火"
+            6 -> "自动拾取金人"
+            1 -> "自动拾取染料蝴蝶"
+            2 -> "自动拾取大花"
+            else -> "自动点击"
+        }
+    }
+
+    private fun tapTopRightTwice(context: Context, screenW: Int, screenH: Int, statusBar: Int) {
+        if (returningHome) return
+        returningHome = true
+
+        val x = (screenW - dp(context, 40f)).toFloat()
+        val y = (statusBar + dp(context, 40f)).toFloat()
+
+        SkyAccessibilityService.tap(x, y)
+        mainHandler.postDelayed({
+            SkyAccessibilityService.tap(x, y)
+            mainHandler.postDelayed({ returningHome = false }, 1500L)
+        }, 450L)
     }
 
     private fun screenSize(context: Context): Pair<Int, Int> {
@@ -111,4 +191,19 @@ object StarChartAutoLight {
             dm.widthPixels to dm.heightPixels
         }
     }
+
+    private fun statusBarHeight(context: Context): Int = dimen(context, "status_bar_height")
+
+    private fun navBarHeight(context: Context): Int = maxOf(
+        dimen(context, "navigation_bar_height"),
+        dimen(context, "navigation_bar_height_landscape")
+    )
+
+    private fun dimen(context: Context, name: String): Int {
+        val id = context.resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+    }
+
+    private fun dp(context: Context, v: Float): Int =
+        (v * context.resources.displayMetrics.density + 0.5f).toInt()
 }
