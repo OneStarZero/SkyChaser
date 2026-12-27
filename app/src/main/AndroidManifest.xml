@@ -9,8 +9,8 @@
     <application
         android:name=".SkyApp"
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
-        android:roundIcon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="SkyChaser"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -36,7 +36,7 @@
         <service
             android:name=".gesture.SkyAccessibilityService"
             android:exported="false"
-            android:label="SkyChaser 手势注入"
+            android:label="❤️SkyChaser 手势注入"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
