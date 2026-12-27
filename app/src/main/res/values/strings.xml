@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_description">手势注入开关启用时用于执行点击操作，默认关闭</string>
     <string name="app_name">SkyChaser</string>
+    <string name="accessibility_service_description">用于执行辅助手势（点击、长按、滑动），不读取界面内容，默认关闭。</string>
 </resources>
