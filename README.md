@@ -10,9 +10,8 @@ SkyChaser 是一个面向《光遇》（Sky: Children of the Light）的纯原�
 
 它通过 Android MediaProjection 采集屏幕画面，使用端侧 YOLOv8n 模型进行目标检测，在悬浮层绘制追踪信息，并通过无障碍服务执行自动手势。项目不读取、不修改、不注入游戏内存，不做协议破解，只使用系统公开能力完成“看屏幕 + 点屏幕”的辅助流程。
 
-> 当前版本：`0.0.1-alpha`  
+
 > 最低系统：Android 9（API 28）  
-> 架构：`arm64-v8a`  
 > 开发方式：纯原生 Android，无 Compose / Material / WebView / Flutter / React Native
 
 ---
