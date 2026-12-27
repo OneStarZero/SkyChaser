@@ -3,7 +3,6 @@ package com.sky.chaser.overlay
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
-import android.view.View
 import android.view.WindowManager
 import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.core.AppLogger
@@ -83,14 +82,15 @@ class OverlayController(private val context: Context) {
         menu?.updateCaptureState(active, text)
     }
 
+    /**
+     * 自动送火时只隐藏悬浮窗（主面板/悬浮球），保留停止按钮；
+     * 识别层和 FPS 浮层保持显示。
+     */
     fun setUiHidden(hidden: Boolean) {
         if (hidden) {
             menu?.enterAutoFireMode()
-            overlayView?.submit(emptyList(), null)
-            overlayView?.visibility = View.INVISIBLE
         } else {
             menu?.exitAutoFireMode()
-            overlayView?.visibility = View.VISIBLE
         }
     }
 }

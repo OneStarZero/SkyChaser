@@ -16,7 +16,7 @@ object StarChartAutoLight {
     private const val TAG = "StarChart"
     private const val MAX_PAGES = 12
 
-    // 3 列 × 5 行，列优先，与好友列表实际填充顺序一致
+    // 3 列 × 5 行，列优先
     private val GRID_COL_X_RATIOS = floatArrayOf(0.27f, 0.49f, 0.70f)
     private val GRID_ROW_Y_RATIOS = floatArrayOf(0.302f, 0.414f, 0.527f, 0.641f, 0.755f)
 
@@ -26,7 +26,7 @@ object StarChartAutoLight {
 
     // 手势节奏
     private const val TAP_DURATION_MS = 360L
-    private const val OPEN_FRIEND_WAIT_MS = 5000L
+    private const val OPEN_FRIEND_WAIT_MS = 7000L
     private const val FIRE_TAP_WAIT_MS = 2000L
     private const val EXIT_WAIT_MS = 1000L
     private const val PAGE_CLICK_DELAY_MS = 500L
@@ -34,9 +34,9 @@ object StarChartAutoLight {
     private const val NO_CHILD_RETRY_MS = 1500L
     private const val CHILD_FRESH_MS = 5000L
 
-    // 点火标志相对光之子框的位置：人物上方 / 右侧框上边缘
-    private const val FIRE_X_BIAS = 0.0f
-    private const val FIRE_Y_BIAS = 0.025f
+    // 点火标志始终在人物框上方：
+    // x 取人物框水平中心，y 从人物框顶部再往上偏移人物高度的 10%
+    private const val FIRE_Y_OFFSET_RATIO = 0.10f
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -162,7 +162,6 @@ object StarChartAutoLight {
 
         val child = freshChild()
         if (child == null) {
-            // 给检测多一次机会，仍没有就认为好友列表已经到末尾
             handler.postDelayed({
                 if (!running) return@postDelayed
                 val retry = freshChild()
@@ -182,8 +181,11 @@ object StarChartAutoLight {
     private fun sendFire(child: DetectedObject) {
         if (!running) return
 
-        val fx = (child.centerX + FIRE_X_BIAS).coerceIn(0.02f, 0.98f) * screenW
-        val fy = (child.bbox.top - FIRE_Y_BIAS).coerceIn(0.02f, 0.98f) * screenH
+        // 按钮在人物正上方：x = 人物框中心，y = 人物框顶部再往上人物高度的 10%
+        val height = child.bbox.height()
+        val fx = child.centerX.coerceIn(0.02f, 0.98f) * screenW
+        val fy = (child.bbox.top - height * FIRE_Y_OFFSET_RATIO)
+            .coerceIn(0.02f, 0.98f) * screenH
 
         AppLogger.i(
             TAG,

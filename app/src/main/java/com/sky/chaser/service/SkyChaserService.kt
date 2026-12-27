@@ -97,7 +97,7 @@ class SkyChaserService : Service() {
                 lastDetCount = det
             }
 
-            if (active && OverlaySettings.drawMaster && !StarChartAutoLight.isRunning()) {
+            if (active && OverlaySettings.drawMaster) {
                 val nowMs = System.currentTimeMillis()
                 val predicted = tracker.predict(nowMs)
                 if (predicted.isNotEmpty()) {
@@ -293,17 +293,17 @@ class SkyChaserService : Service() {
                     val mainObj = tracked.maxByOrNull { it.confidence }
                     mainHandler.post {
                         if (active && OverlaySettings.drawMaster) {
+                            overlay?.submitResult(
+                                DetectionResult(
+                                    frameIndex = frame.frameIndex,
+                                    timestampMs = frame.timestampMs,
+                                    objects = tracked,
+                                    mainObject = mainObj
+                                )
+                            )
                             if (StarChartAutoLight.isRunning()) {
                                 StarChartAutoLight.onDetection(raw)
                             } else {
-                                overlay?.submitResult(
-                                    DetectionResult(
-                                        frameIndex = frame.frameIndex,
-                                        timestampMs = frame.timestampMs,
-                                        objects = tracked,
-                                        mainObject = mainObj
-                                    )
-                                )
                                 AutoGestureController.handle(this@SkyChaserService, raw)
                             }
                         }
@@ -470,7 +470,6 @@ class SkyChaserService : Service() {
             val svc = instance ?: return
             svc.mainHandler.post {
                 svc.overlay?.setUiHidden(hidden)
-                svc.fpsOverlay?.setHidden(hidden)
             }
         }
     }
