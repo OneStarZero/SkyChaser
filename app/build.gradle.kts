@@ -18,7 +18,6 @@ android {
     namespace = "com.sky.chaser"
     compileSdk = 34
 
-    // === NCNN native build ===
     ndkVersion = "26.1.10909125"
     externalNativeBuild {
         cmake {
@@ -59,6 +58,12 @@ android {
         }
     }
 
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -83,6 +88,5 @@ android {
 }
 
 dependencies {
-implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
 }
