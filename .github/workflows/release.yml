@@ -77,140 +77,41 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           ls -lh "$RUNNER_TEMP/release.keystore"
 
-      - name: Prepare Build Copy
+      - name: Build Release APK
         shell: bash
-        run: |
-          set -e
-          rm -rf .build_tmp
-          mkdir -p .build_tmp
-          tar -C . --exclude='.git' --exclude='.gradle' --exclude='build' --exclude='app/build' --exclude='.build_tmp' --exclude='out' --exclude='out_apks' -cf - . | tar -C .build_tmp -xf -
-
-      - name: Inject Compression Config
-        shell: bash
-        working-directory: .build_tmp
-        run: |
-          set -e
-          GRADLE_FILE=""
-          if [ -f app/build.gradle.kts ]; then
-            GRADLE_FILE="app/build.gradle.kts"
-          elif [ -f app/build.gradle ]; then
-            GRADLE_FILE="app/build.gradle"
-          else
-            echo "No app/build.gradle found"
-            exit 1
-          fi
-
-          sed -i -E 's/isMinifyEnabled[[:space:]]*=[[:space:]]*(true|false)/isMinifyEnabled = true/g' "$GRADLE_FILE"
-          sed -i -E 's/isMinifyEnabled[[:space:]]+(true|false)/isMinifyEnabled true/g' "$GRADLE_FILE"
-          sed -i -E 's/isShrinkResources[[:space:]]*=[[:space:]]*(true|false)/isShrinkResources = true/g' "$GRADLE_FILE"
-          sed -i -E 's/isShrinkResources[[:space:]]+(true|false)/isShrinkResources true/g' "$GRADLE_FILE"
-
-          if ! grep -q "lint {" "$GRADLE_FILE"; then
-            sed -i '0,/android {/s//android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' "$GRADLE_FILE"
-          fi
-
-          if ! grep -q "packaging {" "$GRADLE_FILE"; then
-            sed -i '0,/android {/s//android {\n    packaging {\n        resources {\n            excludes += setOf(\n                "META-INF\/*.version", "META-INF\/*.md", "META-INF\/*.txt", "META-INF\/*.properties",\n                "META-INF\/AL2.0", "META-INF\/LGPL2.1", "META-INF\/LICENSE*", "META-INF\/NOTICE*",\n                "kotlin-tooling-metadata.json", "**\/*.kotlin_module", "**\/*.kotlin_metadata",\n                "**\/*.kotlin_builtins", "**\/DebugProbesKt.bin", "**\/*.map"\n            )\n        }\n    }/' "$GRADLE_FILE"
-          fi
-
-          sed -i '/^[[:space:]]*splits[[:space:]]*{/,/^[[:space:]]*}/d' "$GRADLE_FILE"
-          sed -i '0,/android {/s//android {\n    splits {\n        abi {\n            isEnable = true\n            reset()\n            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")\n            isUniversalApk = true\n        }\n    }/' "$GRADLE_FILE"
-
-          mkdir -p app
-          cat >> app/proguard-rules.pro <<'PROGUARD'
-          -assumenosideeffects class android.util.Log {
-              public static *** d(...);
-              public static *** v(...);
-              public static *** i(...);
-              public static *** w(...);
-              public static *** e(...);
-          }
-          -keep class com.sky.chaser.nativebridge.** { *; }
-          -keep class org.tensorflow.lite.** { *; }
-          -keep class com.sky.chaser.capture.TfliteDetector { *; }
-          -allowaccessmodification
-          -optimizationpasses 5
-          -ignorewarnings
-          -dontwarn **
-          -repackageclasses 'o'
-          PROGUARD
-
-          cat >> gradle.properties <<'PROPS'
-          android.enableR8.fullMode=true
-          android.nonTransitiveRClass=true
-          android.useAndroidX=true
-          android.enableJetifier=false
-          org.gradle.parallel=true
-          org.gradle.caching=true
-          org.gradle.configuration-cache=true
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          kotlin.compiler.execution.strategy=in-process
-          PROPS
-
-          echo "Injected compression config"
-
-      - name: Build All APKs
-        shell: bash
-        working-directory: .build_tmp
         run: |
           set -e
           chmod +x gradlew
           sed -i '1s|^#!.*|#!/usr/bin/env bash|' gradlew
           ./gradlew :app:assembleRelease \
-            --build-cache \
-            --parallel \
-            --configuration-cache \
+            --no-daemon \
+            --stacktrace \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
             -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
             -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
             -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
 
-      - name: Collect and Rename APKs
+      - name: Collect APK
         shell: bash
         run: |
           set -e
           PROJECT="${{ steps.meta.outputs.project }}"
           VERSION="${{ steps.meta.outputs.version }}"
           mkdir -p out_apks
-          COUNT=0
-          while IFS= read -r apk; do
-            [ -f "$apk" ] || continue
-            base=$(basename "$apk")
-            case "$base" in
-              *arm64-v8a*) NEW="${PROJECT}-${VERSION}-arm64-v8a.apk" ;;
-              *armeabi-v7a*) NEW="${PROJECT}-${VERSION}-armeabi-v7a.apk" ;;
-              *x86_64*) NEW="${PROJECT}-${VERSION}-x86_64.apk" ;;
-              *x86-*|*x86_*) NEW="${PROJECT}-${VERSION}-x86.apk" ;;
-              *universal*) NEW="${PROJECT}-${VERSION}-universal.apk" ;;
-              *) NEW="${PROJECT}-${VERSION}-${base}" ;;
-            esac
-            cp "$apk" "out_apks/$NEW"
-            echo "APK $NEW $(ls -lh "$apk" | awk '{print $5}')"
-            COUNT=$((COUNT+1))
-          done < <(find .build_tmp/app/build/outputs/apk/release -name "*.apk" 2>/dev/null)
-          if [ "$COUNT" -eq 0 ]; then
+          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
             echo "No APK produced"
+            find app/build/outputs -type f || true
             exit 1
           fi
+          cp "$APK" "out_apks/${PROJECT}-${VERSION}.apk"
+          ls -lh "out_apks/${PROJECT}-${VERSION}.apk"
 
-      - name: Zip All APKs
-        shell: bash
-        run: |
-          set -e
-          PROJECT="${{ steps.meta.outputs.project }}"
-          VERSION="${{ steps.meta.outputs.version }}"
-          cd out_apks
-          rm -f "../${PROJECT}-${VERSION}-apks.zip"
-          zip -9 -r "../${PROJECT}-${VERSION}-apks.zip" .
-          cd ..
-          ls -lh "${PROJECT}-${VERSION}-apks.zip"
-          unzip -l "${PROJECT}-${VERSION}-apks.zip"
-
-      - name: Upload APK Bundle
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apks
-          path: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apks.zip
+          name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apk
+          path: out_apks/*.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -219,4 +120,3 @@ jobs:
         shell: bash
         run: |
           rm -f "$RUNNER_TEMP/release.keystore"
-          rm -rf .build_tmp
