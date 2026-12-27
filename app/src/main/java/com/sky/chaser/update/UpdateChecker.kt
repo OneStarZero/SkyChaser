@@ -31,20 +31,25 @@ object UpdateChecker {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 8000
+                useCaches = false
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "SkyChaser")
             }
+
             val code = conn.responseCode
             if (code != 200) {
+                runCatching { conn.errorStream?.close() }
                 AppLogger.w(TAG, "HTTP $code")
                 return UpdateResult.Error("HTTP $code")
             }
-            val body = conn.inputStream.bufferedReader().use(BufferedReader::readText)
+
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
             val json = JSONObject(body)
-            val tag = json.optString("tag_name").trim().removePrefix("v")
-            val htmlUrl = json.optString("html_url")
-            val notes = json.optString("body")
+            val tag = json.optString("tag_name", "").trim().removePrefix("v")
             if (tag.isEmpty()) return UpdateResult.Error("解析版本失败")
+
+            val htmlUrl = json.optString("html_url", "")
+            val notes = json.optString("body", "")
 
             val hasUpdate = compareVersion(tag, currentVersion) > 0
             return UpdateResult.Success(
@@ -60,18 +65,43 @@ object UpdateChecker {
             AppLogger.e(TAG, "检查更新失败: ${t.message}")
             return UpdateResult.Error(t.message ?: "网络错误")
         } finally {
-            conn?.disconnect()
+            runCatching { conn?.disconnect() }
         }
     }
 
+    /**
+     * 比较版本号：仅按数字段逐段比较，非数字后缀（如 alpha/beta）忽略。
+     * 例如 0.0.2 > 0.0.1-alpha，0.0.1-alpha 与 0.0.1 视为相同数字版本。
+     */
     private fun compareVersion(a: String, b: String): Int {
-        val pa = a.split("-", ".").mapNotNull { it.toIntOrNull() }
-        val pb = b.split("-", ".").mapNotNull { it.toIntOrNull() }
-        val n = maxOf(pa.size, pb.size)
-        for (i in 0 until n) {
-            val x = pa.getOrElse(i) { 0 }
-            val y = pb.getOrElse(i) { 0 }
-            if (x != y) return x.compareTo(y)
+        var ia = 0
+        var ib = 0
+        val na = a.length
+        val nb = b.length
+
+        while (ia < na || ib < nb) {
+            // 跳过非数字（分隔符/后缀）
+            while (ia < na && (a[ia] < '0' || a[ia] > '9')) ia++
+            while (ib < nb && (b[ib] < '0' || b[ib] > '9')) ib++
+
+            var va = 0
+            var hasA = false
+            while (ia < na && a[ia] in '0'..'9') {
+                hasA = true
+                va = va * 10 + (a[ia] - '0')
+                ia++
+            }
+
+            var vb = 0
+            var hasB = false
+            while (ib < nb && b[ib] in '0'..'9') {
+                hasB = true
+                vb = vb * 10 + (b[ib] - '0')
+                ib++
+            }
+
+            if (!hasA && !hasB) break
+            if (va != vb) return va.compareTo(vb)
         }
         return 0
     }

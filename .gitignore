@@ -40,4 +40,4 @@ out/
 google-services.json
 
 # Android Profiling
-*.hprof
+*.hprofapp/src/main/cpp/ncnn/

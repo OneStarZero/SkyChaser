@@ -33,6 +33,17 @@ object OverlaySettings {
     @Volatile var engine: Engine = Engine.TFLITE
     @Volatile var engineChosen: Boolean = true
 
+    // 模型类别选择（空字符串表示自动使用 assets 中第一个可用模型）
+    @Volatile var tfliteModel: String = ""
+    @Volatile var ncnnModel: String = ""
+
+    // 自动手势注入
+    @Volatile var autoGestureEnabled: Boolean = false
+    @Volatile var autoGestureCandle: Boolean = true
+    @Volatile var autoGestureWing: Boolean = true
+    @Volatile var autoGestureFlower: Boolean = true
+    @Volatile var autoGestureDye: Boolean = true
+
     val classEnabled = BooleanArray(7) { true }
 
     private val listeners = mutableListOf<() -> Unit>()
@@ -60,6 +71,13 @@ object OverlaySettings {
             panelAlpha = 0.92f
             engine = Engine.TFLITE
             engineChosen = true
+            tfliteModel = ""
+            ncnnModel = ""
+            autoGestureEnabled = false
+            autoGestureCandle = true
+            autoGestureWing = true
+            autoGestureFlower = true
+            autoGestureDye = true
             for (i in classEnabled.indices) classEnabled[i] = true
             saveNow(c)
             return
@@ -82,6 +100,15 @@ object OverlaySettings {
 
         engine = Engine.fromKey(p.getString("engine", Engine.TFLITE.key))
         engineChosen = p.getBoolean("engine_chosen", true)
+
+        tfliteModel = p.getString("tflite_model", "") ?: ""
+        ncnnModel = p.getString("ncnn_model", "") ?: ""
+
+        autoGestureEnabled = p.getBoolean("auto_gesture_enabled", false)
+        autoGestureCandle = p.getBoolean("auto_gesture_candle", true)
+        autoGestureWing = p.getBoolean("auto_gesture_wing", true)
+        autoGestureFlower = p.getBoolean("auto_gesture_flower", true)
+        autoGestureDye = p.getBoolean("auto_gesture_dye", true)
 
         for (i in classEnabled.indices) {
             classEnabled[i] = p.getBoolean("cls_$i", true)
@@ -106,6 +133,13 @@ object OverlaySettings {
             .putFloat("panel_alpha", panelAlpha)
             .putString("engine", engine.key)
             .putBoolean("engine_chosen", engineChosen)
+            .putString("tflite_model", tfliteModel)
+            .putString("ncnn_model", ncnnModel)
+            .putBoolean("auto_gesture_enabled", autoGestureEnabled)
+            .putBoolean("auto_gesture_candle", autoGestureCandle)
+            .putBoolean("auto_gesture_wing", autoGestureWing)
+            .putBoolean("auto_gesture_flower", autoGestureFlower)
+            .putBoolean("auto_gesture_dye", autoGestureDye)
             .apply()
 
         for (i in classEnabled.indices) {

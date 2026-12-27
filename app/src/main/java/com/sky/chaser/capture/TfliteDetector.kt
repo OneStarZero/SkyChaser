@@ -21,7 +21,6 @@ import kotlin.math.max
 class TfliteDetector(private val context: Context) {
 
     companion object {
-        private const val MODEL = "sky_yolov8n.tflite"
         private const val TAG = "SkyTflite"
         private const val INV_255 = 1f / 255f
     }
@@ -48,6 +47,10 @@ class TfliteDetector(private val context: Context) {
     private val dstRect: Rect
     private val scaledPixels: IntArray
 
+    private val classCount: Int
+    private val classNames: Array<String>
+    private val debugLogFile: File?
+
     private var loggedShape = false
     private var coordsNormalized = false
 
@@ -55,10 +58,22 @@ class TfliteDetector(private val context: Context) {
     private val candBoxes = FloatArray(maxCandidates * 4)
     private val candScores = FloatArray(maxCandidates)
     private val candClass = IntArray(maxCandidates)
+    private val candOrder = IntArray(maxCandidates)
+    private val candRemoved = BooleanArray(maxCandidates)
 
     init {
         ClassConfig.load(context)
-        val model = loadModel()
+        classCount = ClassConfig.size()
+        classNames = ClassConfig.getDisplayNames()
+        debugLogFile = runCatching {
+            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            File(dir, "detect.log")
+        }.getOrNull()
+
+        val found = ModelAssets.findTflite(context, OverlaySettings.tfliteModel)
+            ?: throw IllegalStateException("assets 中未找到 OneStar_YOLOv8n_SkyFurryChase_*.tflite")
+        val model = loadModel(found.assetName)
+
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         val options = Interpreter.Options().apply {
             setNumThreads(threads)
@@ -81,7 +96,7 @@ class TfliteDetector(private val context: Context) {
 
         val outTensor = interpreter.getOutputTensor(0)
         val outShape = outTensor.shape()
-        channels = ClassConfig.size() + 4
+        channels = classCount + 4
         channelFirst = outShape.size == 3 && outShape[1] == channels
         numBoxes = if (channelFirst) outShape[2] else outShape[1]
 
@@ -99,14 +114,15 @@ class TfliteDetector(private val context: Context) {
 
         Log.d(
             TAG,
-            "classes=${ClassConfig.getRawNames().contentToString()} " +
+            "model=${found.assetName} category=${found.category} " +
+                "classes=${ClassConfig.getRawNames().contentToString()} " +
                 "input=${inShape.contentToString()} nchw=$isNchw out=${outShape.contentToString()} " +
                 "channelFirst=$channelFirst numBoxes=$numBoxes threads=$threads"
         )
     }
 
-    private fun loadModel(): MappedByteBuffer {
-        val fd = context.assets.openFd(MODEL)
+    private fun loadModel(assetName: String): MappedByteBuffer {
+        val fd = context.assets.openFd(assetName)
         FileInputStream(fd.fileDescriptor).use { fis ->
             return fis.channel.map(
                 FileChannel.MapMode.READ_ONLY,
@@ -117,10 +133,8 @@ class TfliteDetector(private val context: Context) {
     }
 
     private fun writeDebug(msg: String) {
-        runCatching {
-            val dir = context.getExternalFilesDir(null) ?: context.filesDir
-            File(dir, "detect.log").appendText("$msg\n")
-        }
+        val f = debugLogFile ?: return
+        runCatching { f.appendText("$msg\n") }
     }
 
     fun detect(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
@@ -143,60 +157,78 @@ class TfliteDetector(private val context: Context) {
     }
 
     private fun fillInputBuffer() {
-        inputBuffer.rewind()
-        val n = inW * inH
+        val buf = inputBuffer
+        val pixels = scaledPixels
+        val n = pixels.size
+
+        buf.rewind()
         if (isFloatInput) {
             if (isNchw) {
                 for (i in 0 until n) {
-                    inputBuffer.putFloat(((scaledPixels[i] shr 16) and 0xFF) * INV_255)
+                    buf.putFloat(((pixels[i] shr 16) and 0xFF) * INV_255)
                 }
                 for (i in 0 until n) {
-                    inputBuffer.putFloat(((scaledPixels[i] shr 8) and 0xFF) * INV_255)
+                    buf.putFloat(((pixels[i] shr 8) and 0xFF) * INV_255)
                 }
                 for (i in 0 until n) {
-                    inputBuffer.putFloat((scaledPixels[i] and 0xFF) * INV_255)
+                    buf.putFloat((pixels[i] and 0xFF) * INV_255)
                 }
             } else {
                 for (i in 0 until n) {
-                    val p = scaledPixels[i]
-                    inputBuffer.putFloat(((p shr 16) and 0xFF) * INV_255)
-                    inputBuffer.putFloat(((p shr 8) and 0xFF) * INV_255)
-                    inputBuffer.putFloat((p and 0xFF) * INV_255)
+                    val p = pixels[i]
+                    buf.putFloat(((p shr 16) and 0xFF) * INV_255)
+                    buf.putFloat(((p shr 8) and 0xFF) * INV_255)
+                    buf.putFloat((p and 0xFF) * INV_255)
                 }
             }
         } else {
             if (isNchw) {
                 for (i in 0 until n) {
-                    inputBuffer.put(((scaledPixels[i] shr 16) and 0xFF).toByte())
+                    buf.put(((pixels[i] shr 16) and 0xFF).toByte())
                 }
                 for (i in 0 until n) {
-                    inputBuffer.put(((scaledPixels[i] shr 8) and 0xFF).toByte())
+                    buf.put(((pixels[i] shr 8) and 0xFF).toByte())
                 }
                 for (i in 0 until n) {
-                    inputBuffer.put((scaledPixels[i] and 0xFF).toByte())
+                    buf.put((pixels[i] and 0xFF).toByte())
                 }
             } else {
                 for (i in 0 until n) {
-                    val p = scaledPixels[i]
-                    inputBuffer.put(((p shr 16) and 0xFF).toByte())
-                    inputBuffer.put(((p shr 8) and 0xFF).toByte())
-                    inputBuffer.put((p and 0xFF).toByte())
+                    val p = pixels[i]
+                    buf.put(((p shr 16) and 0xFF).toByte())
+                    buf.put(((p shr 8) and 0xFF).toByte())
+                    buf.put((p and 0xFF).toByte())
                 }
             }
         }
-        inputBuffer.rewind()
+        buf.rewind()
     }
 
     private fun decodeAndNms(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
-        outputFloats.rewind()
+        val output = outputFloats
+        output.rewind()
+
+        val boxes = numBoxes
+        val ch = channels
+        val clsCnt = classCount
 
         if (!loggedShape) {
             var maxCoord = 0f
-            val testCount = minOf(numBoxes, 100)
-            for (i in 0 until testCount) {
-                for (c in 0 until 4) {
-                    val v = readValue(c, i)
-                    if (v > maxCoord) maxCoord = v
+            val testCount = minOf(boxes, 100)
+            if (channelFirst) {
+                for (i in 0 until testCount) {
+                    for (c in 0 until 4) {
+                        val v = output.get(c * boxes + i)
+                        if (v > maxCoord) maxCoord = v
+                    }
+                }
+            } else {
+                for (i in 0 until testCount) {
+                    val base = i * ch
+                    for (c in 0 until 4) {
+                        val v = output.get(base + c)
+                        if (v > maxCoord) maxCoord = v
+                    }
                 }
             }
             coordsNormalized = maxCoord <= 2.0f
@@ -207,33 +239,60 @@ class TfliteDetector(private val context: Context) {
         val confThreshold = OverlaySettings.confidence
         val iouThreshold = OverlaySettings.iou
         val classEnabled = OverlaySettings.classEnabled
+        val enabledSize = classEnabled.size
         val maxObjects = OverlaySettings.maxObjects
-        val classNames = ClassConfig.getDisplayNames()
+        val debugFrame = frameIndex % 30 == 0L
 
         var count = 0
         var maxScore = 0f
         var id = 1
+        var worstIdx = 0
+        var worstScore = Float.MAX_VALUE
 
         val objs = ArrayList<DetectedObject>(maxObjects)
 
-        for (i in 0 until numBoxes) {
+        for (i in 0 until boxes) {
             var bestScore = 0f
             var bestCls = -1
-            for (c in 0 until ClassConfig.size()) {
-                val s = readValue(4 + c, i)
-                if (s > bestScore) {
-                    bestScore = s
-                    bestCls = c
-                }
-            }
-            if (bestScore > maxScore) maxScore = bestScore
-            if (bestScore < confThreshold || bestCls < 0) continue
-            if (bestCls >= classEnabled.size || !classEnabled[bestCls]) continue
 
-            var cx = readValue(0, i)
-            var cy = readValue(1, i)
-            var w = readValue(2, i)
-            var h = readValue(3, i)
+            var cx: Float
+            var cy: Float
+            var w: Float
+            var h: Float
+
+            if (channelFirst) {
+                var off = 4 * boxes + i
+                for (c in 0 until clsCnt) {
+                    val s = output.get(off)
+                    if (s > bestScore) {
+                        bestScore = s
+                        bestCls = c
+                    }
+                    off += boxes
+                }
+                cx = output.get(i)
+                cy = output.get(boxes + i)
+                w = output.get(2 * boxes + i)
+                h = output.get(3 * boxes + i)
+            } else {
+                val base = i * ch
+                var off = base + 4
+                for (c in 0 until clsCnt) {
+                    val s = output.get(off + c)
+                    if (s > bestScore) {
+                        bestScore = s
+                        bestCls = c
+                    }
+                }
+                cx = output.get(base)
+                cy = output.get(base + 1)
+                w = output.get(base + 2)
+                h = output.get(base + 3)
+            }
+
+            if (debugFrame && bestScore > maxScore) maxScore = bestScore
+            if (bestScore < confThreshold || bestCls < 0) continue
+            if (bestCls >= enabledSize || !classEnabled[bestCls]) continue
 
             if (!coordsNormalized) {
                 cx /= inW
@@ -249,47 +308,62 @@ class TfliteDetector(private val context: Context) {
             if (x2 <= x1 || y2 <= y1) continue
 
             if (count < maxCandidates) {
-                candBoxes[count * 4] = x1
-                candBoxes[count * 4 + 1] = y1
-                candBoxes[count * 4 + 2] = x2
-                candBoxes[count * 4 + 3] = y2
-                candScores[count] = bestScore
-                candClass[count] = bestCls
-                count++
-            } else {
-                var minIdx = 0
-                var minScore = candScores[0]
-                for (k in 1 until maxCandidates) {
-                    if (candScores[k] < minScore) {
-                        minScore = candScores[k]
-                        minIdx = k
-                    }
+                val k = count
+                candBoxes[k * 4] = x1
+                candBoxes[k * 4 + 1] = y1
+                candBoxes[k * 4 + 2] = x2
+                candBoxes[k * 4 + 3] = y2
+                candScores[k] = bestScore
+                candClass[k] = bestCls
+                if (bestScore < worstScore) {
+                    worstScore = bestScore
+                    worstIdx = k
                 }
-                if (bestScore > minScore) {
-                    candBoxes[minIdx * 4] = x1
-                    candBoxes[minIdx * 4 + 1] = y1
-                    candBoxes[minIdx * 4 + 2] = x2
-                    candBoxes[minIdx * 4 + 3] = y2
-                    candScores[minIdx] = bestScore
-                    candClass[minIdx] = bestCls
+                count++
+            } else if (bestScore > worstScore) {
+                val k = worstIdx
+                candBoxes[k * 4] = x1
+                candBoxes[k * 4 + 1] = y1
+                candBoxes[k * 4 + 2] = x2
+                candBoxes[k * 4 + 3] = y2
+                candScores[k] = bestScore
+                candClass[k] = bestCls
+
+                worstIdx = 0
+                worstScore = candScores[0]
+                for (k2 in 1 until maxCandidates) {
+                    val sc = candScores[k2]
+                    if (sc < worstScore) {
+                        worstScore = sc
+                        worstIdx = k2
+                    }
                 }
             }
         }
 
         if (count == 0) {
-            if (frameIndex % 30 == 0L) {
+            if (debugFrame) {
                 writeDebug("frame=$frameIndex maxScore=%.3f count=0".format(maxScore))
             }
             return emptyList()
         }
 
-        val order = Array(count) { it }
-        order.sortByDescending { candScores[it] }
-        val removed = BooleanArray(count)
+        for (i in 0 until count) candOrder[i] = i
+        for (i in 1 until count) {
+            val v = candOrder[i]
+            val sv = candScores[v]
+            var j = i - 1
+            while (j >= 0 && candScores[candOrder[j]] < sv) {
+                candOrder[j + 1] = candOrder[j]
+                j--
+            }
+            candOrder[j + 1] = v
+        }
+        for (i in 0 until count) candRemoved[i] = false
 
         for (i in 0 until count) {
-            val idx = order[i]
-            if (removed[idx]) continue
+            val idx = candOrder[i]
+            if (candRemoved[idx]) continue
             if (objs.size >= maxObjects) break
 
             val x1 = candBoxes[idx * 4]
@@ -316,32 +390,24 @@ class TfliteDetector(private val context: Context) {
             )
 
             for (j in i + 1 until count) {
-                val jdx = order[j]
-                if (removed[jdx] || candClass[jdx] != cls) continue
+                val jdx = candOrder[j]
+                if (candRemoved[jdx] || candClass[jdx] != cls) continue
                 if (iou(
                         x1, y1, x2, y2,
                         candBoxes[jdx * 4], candBoxes[jdx * 4 + 1],
                         candBoxes[jdx * 4 + 2], candBoxes[jdx * 4 + 3]
                     ) > iouThreshold
                 ) {
-                    removed[jdx] = true
+                    candRemoved[jdx] = true
                 }
             }
         }
 
-        if (frameIndex % 30 == 0L) {
+        if (debugFrame) {
             writeDebug("frame=$frameIndex maxScore=%.3f kept=%d".format(maxScore, objs.size))
         }
 
         return objs
-    }
-
-    private fun readValue(channel: Int, index: Int): Float {
-        return if (channelFirst) {
-            outputFloats.get(channel * numBoxes + index)
-        } else {
-            outputFloats.get(index * channels + channel)
-        }
     }
 
     private fun iou(

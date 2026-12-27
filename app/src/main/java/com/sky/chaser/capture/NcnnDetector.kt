@@ -3,7 +3,6 @@ package com.sky.chaser.capture
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
-import android.os.SystemClock
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.nativebridge.NcnnBridge
@@ -13,8 +12,6 @@ class NcnnDetector(private val context: Context) {
 
     private companion object {
         const val TAG = "NcnnDetector"
-        const val PARAM_ASSET = "sky_yolov8n.param"
-        const val BIN_ASSET = "sky_yolov8n.bin"
         const val INPUT_SIZE = 640
     }
 
@@ -34,12 +31,23 @@ class NcnnDetector(private val context: Context) {
 
     private fun initNative(): Boolean {
         return try {
-            val param = syncAsset(PARAM_ASSET)
-            val bin = syncAsset(BIN_ASSET)
-            if (param == null || bin == null) {
-                AppLogger.e(TAG, "模型文件缺失：$PARAM_ASSET / $BIN_ASSET")
+            val found = ModelAssets.findNcnn(context, OverlaySettings.ncnnModel)
+            if (found == null) {
+                AppLogger.e(TAG, "assets 中未找到 OneStar_YOLOv8n_SkyFurryChase_*.param/.bin")
                 return false
             }
+            AppLogger.i(
+                TAG,
+                "NCNN model category=${found.category} param=${found.paramAsset} bin=${found.binAsset}"
+            )
+
+            val param = syncAsset(found.paramAsset)
+            val bin = syncAsset(found.binAsset)
+            if (param == null || bin == null) {
+                AppLogger.e(TAG, "模型文件拷贝失败")
+                return false
+            }
+
             val h = NcnnBridge.nativeInit(
                 param.absolutePath,
                 bin.absolutePath,
@@ -82,6 +90,7 @@ class NcnnDetector(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun detect(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
         if (!initialized || handle == 0L) return emptyList()
 
@@ -91,7 +100,6 @@ class NcnnDetector(private val context: Context) {
             bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return emptyList()
         }
 
-        val started = SystemClock.elapsedRealtime()
         val raw: FloatArray? = try {
             NcnnBridge.nativeDetect(
                 handle,
@@ -103,14 +111,7 @@ class NcnnDetector(private val context: Context) {
             AppLogger.e(TAG, "detect error: ${t.message}")
             null
         }
-        val cost = SystemClock.elapsedRealtime() - started
-
-        if (raw == null) {
-            if (frameIndex < 10 || frameIndex % 30 == 0L) {
-                AppLogger.e(TAG, "frame=$frameIndex nativeDetect=null cost=${cost}ms")
-            }
-            return emptyList()
-        }
+        if (raw == null || raw.size < 6) return emptyList()
 
         val w = src.width.toFloat()
         val h = src.height.toFloat()
@@ -144,13 +145,6 @@ class NcnnDetector(private val context: Context) {
                     centerX = rect.centerX(),
                     centerY = rect.centerY()
                 )
-            )
-        }
-
-        if (frameIndex < 10 || frameIndex % 30 == 0L) {
-            AppLogger.i(
-                TAG,
-                "frame=$frameIndex ncnn=${out.size} raw=${raw.size / 6} cost=${cost}ms"
             )
         }
 

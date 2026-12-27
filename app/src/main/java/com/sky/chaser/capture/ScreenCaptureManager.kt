@@ -16,11 +16,14 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
 import com.sky.chaser.core.OverlaySettings
 import java.util.ArrayDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -38,11 +41,11 @@ class ScreenCaptureManager(
     private val handler = Handler(thread.looper)
 
     private val paused = AtomicBoolean(false)
+    private val stopped = AtomicBoolean(false)
     private val frameIndex = AtomicLong(0)
-    private val lastEmit = AtomicLong(0)
 
-    private var captureWidth = 0
-    private var captureHeight = 0
+    @Volatile private var captureWidth = 0
+    @Volatile private var captureHeight = 0
     private var densityDpi = 0
     private var currentScale = OverlaySettings.captureScale
 
@@ -59,6 +62,7 @@ class ScreenCaptureManager(
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.w(TAG, "MediaProjection onStop")
+            if (stopped.get()) return
             runCatching {
                 stop()
                 onInterrupted("屏幕捕获被系统中断，请重新开启采集")
@@ -67,6 +71,7 @@ class ScreenCaptureManager(
     }
 
     fun start(resultCode: Int, data: Intent): Boolean {
+        if (stopped.get()) return false
         if (isRunning) return true
         return try {
             val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -75,7 +80,10 @@ class ScreenCaptureManager(
             runCatching { mp.registerCallback(projectionCallback, handler) }
 
             currentScale = OverlaySettings.captureScale.coerceIn(0.2f, 1.0f)
-            createDisplay(mp)
+            if (!createDisplay(mp)) {
+                stop()
+                return false
+            }
             isRunning = true
             true
         } catch (t: Throwable) {
@@ -85,7 +93,7 @@ class ScreenCaptureManager(
         }
     }
 
-    private fun createDisplay(mp: MediaProjection) {
+    private fun createDisplay(mp: MediaProjection): Boolean {
         val (sw, sh, dpi) = metrics()
         val scale = currentScale
         captureWidth = (sw * scale).toInt().coerceAtLeast(64)
@@ -101,6 +109,7 @@ class ScreenCaptureManager(
         imageReader = reader
 
         reader.setOnImageAvailableListener({ r ->
+            if (paused.get() || stopped.get()) return@setOnImageAvailableListener
             val img = try {
                 r.acquireLatestImage()
             } catch (t: Throwable) {
@@ -117,7 +126,7 @@ class ScreenCaptureManager(
             }
         }, handler)
 
-        virtualDisplay = mp.createVirtualDisplay(
+        val vd = mp.createVirtualDisplay(
             "SkyChaser",
             captureWidth,
             captureHeight,
@@ -127,12 +136,21 @@ class ScreenCaptureManager(
             null,
             handler
         )
+        if (vd == null) {
+            runCatching { reader.close() }
+            imageReader = null
+            return false
+        }
+        virtualDisplay = vd
+        return true
     }
 
     fun requestScaleUpdate(scale: Float) {
+        if (stopped.get()) return
         val target = scale.coerceIn(0.2f, 1.0f)
         scaleUpdateRunnable?.let { handler.removeCallbacks(it) }
         val r = Runnable {
+            if (stopped.get()) return@Runnable
             if (isRunning && kotlin.math.abs(target - currentScale) >= 0.015f) {
                 rebuildForScale(target)
             } else {
@@ -144,13 +162,14 @@ class ScreenCaptureManager(
     }
 
     private fun rebuildForScale(newScale: Float) {
-        if (!isRunning) {
+        if (!isRunning || stopped.get()) {
             currentScale = newScale
             return
         }
         val mp = projection ?: return
         currentScale = newScale
 
+        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
         runCatching { virtualDisplay?.release() }
         runCatching { imageReader?.close() }
         virtualDisplay = null
@@ -164,18 +183,17 @@ class ScreenCaptureManager(
         runCatching { paddedBitmap?.recycle() }
         paddedBitmap = null
 
-        createDisplay(mp)
+        if (!createDisplay(mp)) {
+            isRunning = false
+            onInterrupted("重建采集画面失败，请重新开启采集")
+        }
     }
 
     private fun handleImage(image: Image) {
-        if (paused.get()) return
-        val now = System.currentTimeMillis()
-        val fps = OverlaySettings.captureFps.coerceIn(1, 30)
-        val interval = 1000L / fps
-        if (now - lastEmit.get() < interval) return
+        if (paused.get() || stopped.get()) return
 
+        val now = System.currentTimeMillis()
         val bmp = imageToBitmap(image) ?: return
-        lastEmit.set(now)
         onFrame(CaptureFrame(bmp, now, frameIndex.incrementAndGet(), bmp.width, bmp.height))
     }
 
@@ -227,6 +245,10 @@ class ScreenCaptureManager(
 
     fun releaseFrameBitmap(bitmap: Bitmap) {
         if (bitmap.isRecycled) return
+        if (stopped.get()) {
+            runCatching { bitmap.recycle() }
+            return
+        }
         synchronized(bitmapPoolLock) {
             if (bitmapPool.size < 4 && bitmap.width == captureWidth && bitmap.height == captureHeight) {
                 bitmapPool.addLast(bitmap)
@@ -263,11 +285,38 @@ class ScreenCaptureManager(
     }
 
     fun stop() {
+        if (!stopped.compareAndSet(false, true)) return
         isRunning = false
         paused.set(true)
+
+        if (Looper.myLooper() == thread.looper) {
+            stopInternal()
+        } else {
+            val latch = CountDownLatch(1)
+            val posted = handler.post {
+                try {
+                    stopInternal()
+                } finally {
+                    latch.countDown()
+                }
+            }
+            if (!posted) {
+                stopInternal()
+            } else {
+                try {
+                    latch.await(1500L, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                }
+            }
+        }
+    }
+
+    private fun stopInternal() {
         scaleUpdateRunnable?.let { handler.removeCallbacks(it) }
         scaleUpdateRunnable = null
+        handler.removeCallbacksAndMessages(null)
 
+        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
         runCatching { projection?.unregisterCallback(projectionCallback) }
         runCatching { virtualDisplay?.release() }
         runCatching { imageReader?.close() }

@@ -1,6 +1,5 @@
 package com.sky.chaser.overlay
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -41,6 +40,8 @@ class FloatMenuView(private val context: Context) {
     private var classNames: Array<String> = emptyArray()
     private var baseX = 16
     private var baseY = 96
+
+    private val dragThreshold = UiKit.dp(context, 4f)
 
     fun attach() {
         if (root != null) return
@@ -299,7 +300,7 @@ class FloatMenuView(private val context: Context) {
                     MotionEvent.ACTION_MOVE -> {
                         val dx = e.rawX - downX
                         val dy = e.rawY - downY
-                        if (abs(dx) > UiKit.dp(context, 4f) || abs(dy) > UiKit.dp(context, 4f)) {
+                        if (abs(dx) > dragThreshold || abs(dy) > dragThreshold) {
                             moved = true
                         }
                         if (moved) {
@@ -392,27 +393,87 @@ class FloatMenuView(private val context: Context) {
 
     private fun showEnginePicker(titleView: TextView) {
         val engines = Engine.values()
-        val labels = engines.map { "${it.label}\n${it.desc}" }.toTypedArray()
-        val dialog = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("选择识别引擎")
-            .setItems(labels) { _, which ->
-                val engine = engines[which]
-                OverlaySettings.engine = engine
-                OverlaySettings.engineChosen = true
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(context)
-                titleView.text = "识别引擎：${engine.label}"
-                AppLogger.i("FloatMenuView", "切换引擎 -> ${engine.label}（重新开启采集后生效）")
-            }
-            .setNegativeButton("取消", null)
-            .create()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        dialog.show()
+        val labels = engines.map { "${it.label}\n${it.desc}" }
+        UiKit.showOptionDialog(context, "选择识别引擎", labels) { which ->
+            val engine = engines[which]
+            OverlaySettings.engine = engine
+            OverlaySettings.engineChosen = true
+            OverlaySettings.notifyChanged()
+            OverlaySettings.saveAsync(context)
+            titleView.text = "识别引擎：${engine.label}"
+            AppLogger.i("FloatMenuView", "切换引擎 -> ${engine.label}（重新开启采集后生效）")
+        }
     }
 
     private fun buildSettingsContent(inner: LinearLayout) {
-        // 识别引擎
         inner.addView(buildEngineRow())
+
+        inner.addView(TextView(context).apply {
+            text = "自动手势（无障碍）"
+            setTextColor(Theme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 2f))
+        })
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "启用手势注入",
+            compact = true,
+            getter = { OverlaySettings.autoGestureEnabled },
+            onChanged = {
+                OverlaySettings.autoGestureEnabled = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "自动点击：蜡烛",
+            compact = true,
+            getter = { OverlaySettings.autoGestureCandle },
+            onChanged = {
+                OverlaySettings.autoGestureCandle = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "自动点击：金人",
+            compact = true,
+            getter = { OverlaySettings.autoGestureWing },
+            onChanged = {
+                OverlaySettings.autoGestureWing = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "自动点击：大花",
+            compact = true,
+            getter = { OverlaySettings.autoGestureFlower },
+            onChanged = {
+                OverlaySettings.autoGestureFlower = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "自动点击：染料蝴蝶",
+            compact = true,
+            getter = { OverlaySettings.autoGestureDye },
+            onChanged = {
+                OverlaySettings.autoGestureDye = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
 
         inner.addView(UiKit.buildToggleRow(
             context = context,
@@ -457,22 +518,6 @@ class FloatMenuView(private val context: Context) {
             getter = { OverlaySettings.drawStatus },
             onChanged = {
                 OverlaySettings.drawStatus = it
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(context)
-            }
-        ))
-
-        inner.addView(UiKit.buildSliderRow(
-            context = context,
-            title = "采集帧率",
-            min = 1f,
-            max = 30f,
-            current = OverlaySettings.captureFps.toFloat(),
-            compact = true,
-            detail = "每秒从屏幕采集并送入模型检测的帧数。绘制不受此限，采集到一帧就立即刷新一次。数值越高追踪越跟手，CPU 与耗电也会上升。",
-            format = { "${it.roundToInt()} fps" },
-            onChange = {
-                OverlaySettings.captureFps = it.roundToInt().coerceIn(1, 30)
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
             }

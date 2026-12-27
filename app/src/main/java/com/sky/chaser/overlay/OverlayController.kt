@@ -58,13 +58,8 @@ class OverlayController(private val context: Context) {
 
     fun submitResult(result: DetectionResult) {
         if (!OverlaySettings.drawMaster) return
-        val filtered = result.objects.filter {
-            it.classId in OverlaySettings.classEnabled.indices && OverlaySettings.classEnabled[it.classId]
-        }
-        val mainFiltered = result.mainObject?.takeIf {
-            it.classId in OverlaySettings.classEnabled.indices && OverlaySettings.classEnabled[it.classId]
-        }
-        overlayView?.submit(filtered, mainFiltered)
+        // 类别过滤统一放在 OverlayView.onDraw 里做，这里不再每帧 filter 新列表
+        overlayView?.submit(result.objects, result.mainObject)
     }
 
     fun clearObjects() {
