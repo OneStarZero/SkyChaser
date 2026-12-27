@@ -46,6 +46,12 @@ android {
         noCompress += listOf("tflite", "param", "bin")
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
     signingConfigs {
         create("release") {
             val sf = project.findProperty("SKY_STORE_FILE") as String?

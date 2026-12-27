@@ -11,11 +11,9 @@ import com.sky.chaser.core.OverlaySettings
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.File
-import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.MappedByteBuffer
-import java.nio.channels.FileChannel
+import java.nio.FloatBuffer
 import kotlin.math.max
 
 class TfliteDetector(private val context: Context) {
@@ -25,7 +23,9 @@ class TfliteDetector(private val context: Context) {
         private const val INV_255 = 1f / 255f
     }
 
+    private var modelBuffer: ByteBuffer?
     private val interpreter: Interpreter
+    @Volatile private var closed = false
 
     private val inH: Int
     private val inW: Int
@@ -33,12 +33,15 @@ class TfliteDetector(private val context: Context) {
     private val isFloatInput: Boolean
 
     private val channels: Int
+    private val outputClassCount: Int
     private val channelFirst: Boolean
     private val numBoxes: Int
 
     private val inputBuffer: ByteBuffer
+    private val inputFloatBuffer: FloatBuffer?
+    private val inputFloats: FloatArray?
     private val outputBuffer: ByteBuffer
-    private val outputFloats: java.nio.FloatBuffer
+    private val outputFloats: FloatBuffer
 
     private val scaledBitmap: Bitmap
     private val scaledCanvas: Canvas
@@ -72,14 +75,15 @@ class TfliteDetector(private val context: Context) {
 
         val found = ModelAssets.findTflite(context, OverlaySettings.tfliteModel)
             ?: throw IllegalStateException("assets 中未找到 OneStar_YOLOv8n_SkyFurryChase_*.tflite")
-        val model = loadModel(found.assetName)
+        val loaded = loadModel(found.assetName)
+        modelBuffer = loaded
 
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         val options = Interpreter.Options().apply {
             setNumThreads(threads)
             setUseXNNPACK(true)
         }
-        interpreter = Interpreter(model, options)
+        interpreter = Interpreter(loaded, options)
 
         val inTensor = interpreter.getInputTensor(0)
         val inShape = inTensor.shape()
@@ -96,13 +100,49 @@ class TfliteDetector(private val context: Context) {
 
         val outTensor = interpreter.getOutputTensor(0)
         val outShape = outTensor.shape()
-        channels = classCount + 4
-        channelFirst = outShape.size == 3 && outShape[1] == channels
-        numBoxes = if (channelFirst) outShape[2] else outShape[1]
+        val expectedChannels = classCount + 4
+
+        if (outShape.size == 3) {
+            val d1 = outShape[1]
+            val d2 = outShape[2]
+            when {
+                d1 == expectedChannels -> {
+                    channelFirst = true
+                    channels = d1
+                    numBoxes = d2
+                }
+                d2 == expectedChannels -> {
+                    channelFirst = false
+                    channels = d2
+                    numBoxes = d1
+                }
+                d1 < d2 -> {
+                    // [1, channels, boxes]
+                    channelFirst = true
+                    channels = d1
+                    numBoxes = d2
+                }
+                else -> {
+                    // [1, boxes, channels]
+                    channelFirst = false
+                    channels = d2
+                    numBoxes = d1
+                }
+            }
+        } else {
+            channelFirst = false
+            channels = expectedChannels
+            numBoxes = outShape.getOrElse(1) { 0 }
+        }
+
+        outputClassCount = (channels - 4).coerceAtLeast(0).coerceAtMost(classCount)
 
         val bpc = if (isFloatInput) 4 else 1
         inputBuffer = ByteBuffer.allocateDirect(inW * inH * 3 * bpc)
             .order(ByteOrder.nativeOrder())
+        inputFloatBuffer = if (isFloatInput) inputBuffer.asFloatBuffer() else null
+        inputFloats = if (isFloatInput) FloatArray(inW * inH * 3) else null
+
         outputBuffer = ByteBuffer.allocateDirect(outTensor.numBytes())
             .order(ByteOrder.nativeOrder())
         outputFloats = outputBuffer.asFloatBuffer()
@@ -117,19 +157,20 @@ class TfliteDetector(private val context: Context) {
             "model=${found.assetName} category=${found.category} " +
                 "classes=${ClassConfig.getRawNames().contentToString()} " +
                 "input=${inShape.contentToString()} nchw=$isNchw out=${outShape.contentToString()} " +
-                "channelFirst=$channelFirst numBoxes=$numBoxes threads=$threads"
+                "channelFirst=$channelFirst channels=$channels boxes=$numBoxes outClasses=$outputClassCount threads=$threads"
         )
     }
 
-    private fun loadModel(assetName: String): MappedByteBuffer {
-        val fd = context.assets.openFd(assetName)
-        FileInputStream(fd.fileDescriptor).use { fis ->
-            return fis.channel.map(
-                FileChannel.MapMode.READ_ONLY,
-                fd.startOffset,
-                fd.declaredLength
-            )
-        }
+    /**
+     * 通过流读取 assets，避免 aapt 压缩 asset 时 openFd 抛出
+     * "This file can not be opened as a file descriptor; it is probably compressed"。
+     */
+    private fun loadModel(assetName: String): ByteBuffer {
+        val bytes = context.assets.open(assetName).use { it.readBytes() }
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        return buffer
     }
 
     private fun writeDebug(msg: String) {
@@ -137,7 +178,9 @@ class TfliteDetector(private val context: Context) {
         runCatching { f.appendText("$msg\n") }
     }
 
+    @Synchronized
     fun detect(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
+        if (closed) return emptyList()
         return try {
             srcRect.set(0, 0, bitmap.width, bitmap.height)
             scaledCanvas.drawBitmap(bitmap, srcRect, dstRect, scalePaint)
@@ -148,7 +191,7 @@ class TfliteDetector(private val context: Context) {
             outputBuffer.rewind()
             interpreter.run(inputBuffer, outputBuffer)
 
-            decodeAndNms(bitmap, frameIndex)
+            decodeAndNms(bitmap)
         } catch (t: Throwable) {
             Log.e(TAG, "detect error", t)
             writeDebug("detect error: ${t.javaClass.simpleName}: ${t.message}")
@@ -163,24 +206,32 @@ class TfliteDetector(private val context: Context) {
 
         buf.rewind()
         if (isFloatInput) {
+            val arr = inputFloats!!
             if (isNchw) {
+                var p = 0
                 for (i in 0 until n) {
-                    buf.putFloat(((pixels[i] shr 16) and 0xFF) * INV_255)
+                    arr[p++] = ((pixels[i] shr 16) and 0xFF) * INV_255
                 }
                 for (i in 0 until n) {
-                    buf.putFloat(((pixels[i] shr 8) and 0xFF) * INV_255)
+                    arr[p++] = ((pixels[i] shr 8) and 0xFF) * INV_255
                 }
                 for (i in 0 until n) {
-                    buf.putFloat((pixels[i] and 0xFF) * INV_255)
+                    arr[p++] = (pixels[i] and 0xFF) * INV_255
                 }
             } else {
+                var p = 0
                 for (i in 0 until n) {
-                    val p = pixels[i]
-                    buf.putFloat(((p shr 16) and 0xFF) * INV_255)
-                    buf.putFloat(((p shr 8) and 0xFF) * INV_255)
-                    buf.putFloat((p and 0xFF) * INV_255)
+                    val px = pixels[i]
+                    arr[p++] = ((px shr 16) and 0xFF) * INV_255
+                    arr[p++] = ((px shr 8) and 0xFF) * INV_255
+                    arr[p++] = (px and 0xFF) * INV_255
                 }
             }
+            val fb = inputFloatBuffer!!
+            fb.clear()
+            fb.put(arr, 0, arr.size)
+            fb.clear()
+            buf.rewind()
         } else {
             if (isNchw) {
                 for (i in 0 until n) {
@@ -200,17 +251,17 @@ class TfliteDetector(private val context: Context) {
                     buf.put((p and 0xFF).toByte())
                 }
             }
+            buf.rewind()
         }
-        buf.rewind()
     }
 
-    private fun decodeAndNms(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
+    private fun decodeAndNms(bitmap: Bitmap): List<DetectedObject> {
         val output = outputFloats
         output.rewind()
 
         val boxes = numBoxes
         val ch = channels
-        val clsCnt = classCount
+        val clsCnt = outputClassCount
 
         if (!loggedShape) {
             var maxCoord = 0f
@@ -233,7 +284,7 @@ class TfliteDetector(private val context: Context) {
             }
             coordsNormalized = maxCoord <= 2.0f
             loggedShape = true
-            writeDebug("coordsNormalized=$coordsNormalized maxCoord=$maxCoord")
+            Log.d(TAG, "coordsNormalized=$coordsNormalized maxCoord=$maxCoord")
         }
 
         val confThreshold = OverlaySettings.confidence
@@ -241,10 +292,8 @@ class TfliteDetector(private val context: Context) {
         val classEnabled = OverlaySettings.classEnabled
         val enabledSize = classEnabled.size
         val maxObjects = OverlaySettings.maxObjects
-        val debugFrame = frameIndex % 30 == 0L
 
         var count = 0
-        var maxScore = 0f
         var id = 1
         var worstIdx = 0
         var worstScore = Float.MAX_VALUE
@@ -290,7 +339,6 @@ class TfliteDetector(private val context: Context) {
                 h = output.get(base + 3)
             }
 
-            if (debugFrame && bestScore > maxScore) maxScore = bestScore
             if (bestScore < confThreshold || bestCls < 0) continue
             if (bestCls >= enabledSize || !classEnabled[bestCls]) continue
 
@@ -341,12 +389,7 @@ class TfliteDetector(private val context: Context) {
             }
         }
 
-        if (count == 0) {
-            if (debugFrame) {
-                writeDebug("frame=$frameIndex maxScore=%.3f count=0".format(maxScore))
-            }
-            return emptyList()
-        }
+        if (count == 0) return emptyList()
 
         for (i in 0 until count) candOrder[i] = i
         for (i in 1 until count) {
@@ -401,10 +444,6 @@ class TfliteDetector(private val context: Context) {
                     candRemoved[jdx] = true
                 }
             }
-        }
-
-        if (debugFrame) {
-            writeDebug("frame=$frameIndex maxScore=%.3f kept=%d".format(maxScore, objs.size))
         }
 
         return objs
@@ -462,5 +501,13 @@ class TfliteDetector(private val context: Context) {
             flame -> "已点燃"
             else -> "未点燃"
         }
+    }
+
+    @Synchronized
+    fun close() {
+        if (closed) return
+        closed = true
+        runCatching { interpreter.close() }
+        modelBuffer = null
     }
 }

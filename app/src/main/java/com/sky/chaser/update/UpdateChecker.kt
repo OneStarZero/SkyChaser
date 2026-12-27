@@ -2,9 +2,9 @@ package com.sky.chaser.update
 
 import com.sky.chaser.core.AppLogger
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class UpdateInfo(
     val hasUpdate: Boolean,
@@ -23,8 +23,14 @@ object UpdateChecker {
 
     private const val TAG = "UpdateChecker"
     private const val API_URL = "https://api.github.com/repos/OneStarZero/SkyChaser/releases/latest"
+    private const val RELEASES_URL = "https://github.com/OneStarZero/SkyChaser/releases"
+
+    private val checking = AtomicBoolean(false)
 
     fun check(currentVersion: String): UpdateResult {
+        if (!checking.compareAndSet(false, true)) {
+            return UpdateResult.Error("正在检查更新，请稍候")
+        }
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
@@ -43,13 +49,13 @@ object UpdateChecker {
                 return UpdateResult.Error("HTTP $code")
             }
 
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val json = JSONObject(body)
             val tag = json.optString("tag_name", "").trim().removePrefix("v")
             if (tag.isEmpty()) return UpdateResult.Error("解析版本失败")
 
-            val htmlUrl = json.optString("html_url", "")
-            val notes = json.optString("body", "")
+            val htmlUrl = json.optString("html_url", "").trim().ifBlank { RELEASES_URL }
+            val notes = json.optString("body", "").trim()
 
             val hasUpdate = compareVersion(tag, currentVersion) > 0
             return UpdateResult.Success(
@@ -62,9 +68,10 @@ object UpdateChecker {
                 )
             )
         } catch (t: Throwable) {
-            AppLogger.e(TAG, "检查更新失败: ${t.message}")
+            AppLogger.e(TAG, "检查更新失败: ${t.message}", t)
             return UpdateResult.Error(t.message ?: "网络错误")
         } finally {
+            checking.set(false)
             runCatching { conn?.disconnect() }
         }
     }
@@ -80,7 +87,6 @@ object UpdateChecker {
         val nb = b.length
 
         while (ia < na || ib < nb) {
-            // 跳过非数字（分隔符/后缀）
             while (ia < na && (a[ia] < '0' || a[ia] > '9')) ia++
             while (ib < nb && (b[ib] < '0' || b[ib] > '9')) ib++
 

@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.view.WindowManager
 import com.sky.chaser.capture.DetectionResult
+import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.permission.PermissionChecker
 
@@ -19,7 +20,10 @@ class OverlayController(private val context: Context) {
     }
 
     fun attach() {
-        if (!PermissionChecker.canDrawOverlays(context)) return
+        if (!PermissionChecker.canDrawOverlays(context)) {
+            AppLogger.w("OverlayController", "attach 被跳过：无悬浮窗权限")
+            return
+        }
 
         if (overlayView == null) {
             val ov = OverlayView(context)
@@ -33,15 +37,24 @@ class OverlayController(private val context: Context) {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT
             )
-            overlayView = ov
-            runCatching { wm.addView(ov, lp) }
+            val added = runCatching { wm.addView(ov, lp) }.isSuccess
+            if (added) {
+                overlayView = ov
+            } else {
+                AppLogger.e("OverlayController", "addView 识别层失败")
+            }
         }
 
         if (menu == null) {
-            menu = FloatMenuView(context).also { it.attach() }
+            val m = FloatMenuView(context)
+            runCatching { m.attach() }.onFailure {
+                AppLogger.e("OverlayController", "attach 悬浮菜单失败: ${it.message}")
+            }
+            menu = m
         }
 
         OverlaySettings.removeListener(settingsListener)

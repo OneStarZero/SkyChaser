@@ -2,6 +2,7 @@ package com.sky.chaser.capture
 
 import android.content.Context
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 object ModelAssets {
 
@@ -38,6 +39,13 @@ object ModelAssets {
         var ncnnBytes: Long = 0L
     }
 
+    private val sizeCache = ConcurrentHashMap<String, Long>()
+
+    @Volatile
+    private var modelsCache: List<ModelDetail>? = null
+
+    private val cacheLock = Any()
+
     private fun listRootAssets(context: Context): List<String> {
         return runCatching {
             context.assets.list("")?.toList() ?: emptyList()
@@ -45,77 +53,85 @@ object ModelAssets {
     }
 
     fun listModels(context: Context): List<ModelDetail> {
-        val names = listRootAssets(context)
-        val map = LinkedHashMap<String, Entry>()
+        modelsCache?.let { return it }
+        synchronized(cacheLock) {
+            modelsCache?.let { return it }
 
-        fun entryOf(category: String): Entry {
-            return map.getOrPut(category.uppercase(Locale.US)) {
-                Entry(category.uppercase(Locale.US))
+            val names = listRootAssets(context)
+            val map = LinkedHashMap<String, Entry>()
+
+            fun entryOf(category: String): Entry {
+                val key = category.uppercase(Locale.US)
+                return map.getOrPut(key) { Entry(key) }
             }
+
+            for (name in names) {
+                if (!name.startsWith(PREFIX, ignoreCase = true)) continue
+                when {
+                    name.endsWith(TFLITE_EXT, ignoreCase = true) -> {
+                        val cat = categoryOf(name, TFLITE_EXT)
+                        val e = entryOf(cat)
+                        e.tfliteAsset = name
+                        e.tfliteBytes = assetSize(context, name)
+                    }
+                    name.endsWith(PARAM_EXT, ignoreCase = true) -> {
+                        val cat = categoryOf(name, PARAM_EXT)
+                        val e = entryOf(cat)
+                        e.paramAsset = name
+                        e.ncnnBytes += assetSize(context, name)
+                    }
+                    name.endsWith(BIN_EXT, ignoreCase = true) -> {
+                        val cat = categoryOf(name, BIN_EXT)
+                        val e = entryOf(cat)
+                        e.binAsset = name
+                        e.ncnnBytes += assetSize(context, name)
+                    }
+                }
+            }
+
+            val result = map.values
+                .filter { it.tfliteAsset != null || (it.paramAsset != null && it.binAsset != null) }
+                .map {
+                    ModelDetail(
+                        category = it.category,
+                        tfliteAsset = it.tfliteAsset,
+                        tfliteBytes = it.tfliteBytes,
+                        ncnnParamAsset = it.paramAsset,
+                        ncnnBinAsset = it.binAsset,
+                        ncnnBytes = it.ncnnBytes
+                    )
+                }
+                .sortedBy { it.category }
+
+            modelsCache = result
+            return result
         }
-
-        for (name in names) {
-            if (!name.startsWith(PREFIX, ignoreCase = true)) continue
-            when {
-                name.endsWith(TFLITE_EXT, ignoreCase = true) -> {
-                    val cat = categoryOf(name, TFLITE_EXT)
-                    val e = entryOf(cat)
-                    e.tfliteAsset = name
-                    e.tfliteBytes = assetSize(context, name)
-                }
-                name.endsWith(PARAM_EXT, ignoreCase = true) -> {
-                    val cat = categoryOf(name, PARAM_EXT)
-                    val e = entryOf(cat)
-                    e.paramAsset = name
-                    e.ncnnBytes += assetSize(context, name)
-                }
-                name.endsWith(BIN_EXT, ignoreCase = true) -> {
-                    val cat = categoryOf(name, BIN_EXT)
-                    val e = entryOf(cat)
-                    e.binAsset = name
-                    e.ncnnBytes += assetSize(context, name)
-                }
-            }
-        }
-
-        return map.values
-            .filter { it.tfliteAsset != null || (it.paramAsset != null && it.binAsset != null) }
-            .map {
-                ModelDetail(
-                    category = it.category,
-                    tfliteAsset = it.tfliteAsset,
-                    tfliteBytes = it.tfliteBytes,
-                    ncnnParamAsset = it.paramAsset,
-                    ncnnBinAsset = it.binAsset,
-                    ncnnBytes = it.ncnnBytes
-                )
-            }
-            .sortedBy { it.category }
     }
 
     fun findTflite(context: Context, preferredCategory: String?): TfliteModel? {
-        val models = listModels(context).filter { it.tfliteAsset != null }
-        if (models.isEmpty()) return null
-
+        val models = listModels(context)
         val chosen = if (!preferredCategory.isNullOrBlank()) {
-            models.firstOrNull { it.category.equals(preferredCategory, ignoreCase = true) }
+            models.firstOrNull {
+                it.tfliteAsset != null && it.category.equals(preferredCategory, ignoreCase = true)
+            }
         } else null
-
-        val model = chosen ?: models.first()
+        val model = chosen
+            ?: models.firstOrNull { it.tfliteAsset != null }
+            ?: return null
         return TfliteModel(model.tfliteAsset!!, model.category)
     }
 
     fun findNcnn(context: Context, preferredCategory: String?): NcnnModel? {
-        val models = listModels(context).filter {
-            it.ncnnParamAsset != null && it.ncnnBinAsset != null
-        }
-        if (models.isEmpty()) return null
-
+        val models = listModels(context)
         val chosen = if (!preferredCategory.isNullOrBlank()) {
-            models.firstOrNull { it.category.equals(preferredCategory, ignoreCase = true) }
+            models.firstOrNull {
+                it.ncnnParamAsset != null && it.ncnnBinAsset != null &&
+                    it.category.equals(preferredCategory, ignoreCase = true)
+            }
         } else null
-
-        val model = chosen ?: models.first()
+        val model = chosen
+            ?: models.firstOrNull { it.ncnnParamAsset != null && it.ncnnBinAsset != null }
+            ?: return null
         return NcnnModel(model.ncnnParamAsset!!, model.ncnnBinAsset!!, model.category)
     }
 
@@ -147,8 +163,31 @@ object ModelAssets {
     }
 
     private fun assetSize(context: Context, name: String): Long {
-        return runCatching {
+        sizeCache[name]?.let { return it }
+
+        val fdSize = runCatching {
             context.assets.openFd(name).use { fd -> fd.length }
-        }.getOrDefault(0L)
+        }.getOrNull() ?: 0L
+
+        val size = if (fdSize > 0L) {
+            fdSize
+        } else {
+            // 压缩 asset 时 openFd 会抛异常，回退为流式统计
+            runCatching {
+                context.assets.open(name).use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                    }
+                    total
+                }
+            }.getOrDefault(0L)
+        }
+
+        sizeCache[name] = size
+        return size
     }
 }

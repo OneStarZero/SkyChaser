@@ -1,10 +1,14 @@
 package com.sky.chaser.core
 
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -27,6 +31,11 @@ object UiKit {
     fun sp(context: Context, v: Float): Float =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, context.resources.displayMetrics)
 
+    fun withAlpha(color: Int, alpha: Float): Int {
+        val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()
+        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
     fun roundedBg(
         color: Int,
         radiusPx: Float,
@@ -37,6 +46,34 @@ object UiKit {
         setColor(color)
         cornerRadius = radiusPx
         if (strokePx > 0 && strokeColor != 0) setStroke(strokePx, strokeColor)
+    }
+
+    fun gradientBg(
+        startColor: Int,
+        endColor: Int,
+        radiusPx: Float,
+        strokeColor: Int = 0,
+        strokePx: Int = 0,
+        orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TL_BR
+    ): GradientDrawable = GradientDrawable(orientation, intArrayOf(startColor, endColor)).apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radiusPx
+        if (strokePx > 0 && strokeColor != 0) setStroke(strokePx, strokeColor)
+    }
+
+    fun pill(context: Context, text: String, color: Int): TextView = TextView(context).apply {
+        this.text = text
+        setTextColor(color)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = roundedBg(
+            withAlpha(color, 0.14f),
+            dp(context, Theme.R999).toFloat(),
+            withAlpha(color, 0.38f),
+            dp(context, 1f)
+        )
+        setPadding(dp(context, 10f), dp(context, 5f), dp(context, 10f), dp(context, 5f))
     }
 
     fun areAnimationsEnabled(context: Context): Boolean {
@@ -51,31 +88,41 @@ object UiKit {
         }
     }
 
-    fun animateIn(view: View, context: Context, durationMs: Long = 180L) {
+    fun animateIn(
+        view: View,
+        context: Context,
+        durationMs: Long = 180L,
+        delayMs: Long = 0L
+    ) {
         if (!areAnimationsEnabled(context)) {
             view.alpha = 1f
             view.scaleX = 1f
             view.scaleY = 1f
+            view.translationY = 0f
             return
         }
+        view.animate().cancel()
+        val startY = dp(context, 8f).toFloat()
         view.alpha = 0f
-        view.scaleX = 0.96f
-        view.scaleY = 0.96f
+        view.scaleX = 0.97f
+        view.scaleY = 0.97f
+        view.translationY = startY
         view.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(durationMs.coerceIn(80L, 240L))
-            .setInterpolator(DecelerateInterpolator())
+            .translationY(0f)
+            .setStartDelay(delayMs.coerceAtLeast(0L))
+            .setDuration(durationMs.coerceIn(80L, 360L))
+            .setInterpolator(DecelerateInterpolator(1.4f))
             .start()
     }
 
     fun animateOutAndHide(view: View, context: Context, durationMs: Long = 160L, onEnd: () -> Unit) {
+        view.animate().cancel()
         if (!areAnimationsEnabled(context)) {
             view.visibility = View.GONE
-            view.alpha = 1f
-            view.scaleX = 1f
-            view.scaleY = 1f
+            resetAnimState(view)
             onEnd()
             return
         }
@@ -83,16 +130,22 @@ object UiKit {
             .alpha(0f)
             .scaleX(0.94f)
             .scaleY(0.94f)
+            .translationY(dp(context, 6f).toFloat())
             .setDuration(durationMs.coerceIn(60L, 220L))
             .setInterpolator(DecelerateInterpolator())
             .withEndAction {
                 view.visibility = View.GONE
-                view.alpha = 1f
-                view.scaleX = 1f
-                view.scaleY = 1f
+                resetAnimState(view)
                 onEnd()
             }
             .start()
+    }
+
+    private fun resetAnimState(view: View) {
+        view.alpha = 1f
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.translationY = 0f
     }
 
     fun pressScale(view: View) {
@@ -100,9 +153,11 @@ object UiKit {
         view.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
                     v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(70L).start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
                     v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
                 }
             }
@@ -113,14 +168,16 @@ object UiKit {
     fun title(context: Context, text: String): TextView = TextView(context).apply {
         this.text = text
         setTextColor(Theme.TEXT_PRIMARY)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        letterSpacing = 0.01f
     }
 
     fun body(context: Context, text: String): TextView = TextView(context).apply {
         this.text = text
         setTextColor(Theme.TEXT_SECONDARY)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setLineSpacing(dp(context, 2f).toFloat(), 1f)
     }
 
     fun primaryButton(context: Context, text: String): TextView = TextView(context).apply {
@@ -129,7 +186,14 @@ object UiKit {
         setTextColor(Theme.BG_DEEP)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        background = roundedBg(Theme.ACCENT_ICE, dp(context, 16f).toFloat())
+        background = gradientBg(
+            Theme.ACCENT_LIGHT,
+            Theme.ACCENT_ICE,
+            dp(context, 16f).toFloat(),
+            UiKit.withAlpha(Theme.ACCENT_LIGHT, 0.65f),
+            dp(context, 1f)
+        )
+        elevation = dp(context, 2f).toFloat()
         setPadding(dp(context, 14f), dp(context, 11f), dp(context, 14f), dp(context, 11f))
         isClickable = true
         isFocusable = true
@@ -142,8 +206,9 @@ object UiKit {
         setTextColor(Theme.TEXT_PRIMARY)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        background = roundedBg(
+        background = gradientBg(
             Theme.BG_ELEVATED,
+            Theme.BG_SURFACE,
             dp(context, 16f).toFloat(),
             Theme.SECONDARY_DEEP,
             dp(context, 1f)
@@ -156,10 +221,11 @@ object UiKit {
 
     fun card(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(context, 14f), dp(context, 12f), dp(context, 14f), dp(context, 12f))
-        background = roundedBg(
+        setPadding(dp(context, 15f), dp(context, 13f), dp(context, 15f), dp(context, 13f))
+        background = gradientBg(
+            Theme.BG_ELEVATED,
             Theme.BG_SURFACE,
-            dp(context, 16f).toFloat(),
+            dp(context, 18f).toFloat(),
             Theme.SECONDARY_DEEP,
             dp(context, 1f)
         )
@@ -167,32 +233,34 @@ object UiKit {
 
     fun section(context: Context, title: String): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(0, dp(context, 18f), 0, dp(context, 8f))
+        setPadding(0, dp(context, 20f), 0, dp(context, 8f))
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         row.addView(View(context).apply {
-            setBackgroundColor(Theme.ACCENT_ICE)
-            layoutParams = LinearLayout.LayoutParams(dp(context, 3f), dp(context, 14f))
+            background = roundedBg(Theme.ACCENT_ICE, dp(context, Theme.R999).toFloat())
+            layoutParams = LinearLayout.LayoutParams(dp(context, 3f), dp(context, 15f))
         })
         row.addView(TextView(context).apply {
             text = title
             setTextColor(Theme.TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setPadding(dp(context, 8f), 0, 0, 0)
+            letterSpacing = 0.01f
+            setPadding(dp(context, 9f), 0, 0, 0)
         })
         addView(row)
     }
 
     private fun dialogCard(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(context, 18f), dp(context, 16f), dp(context, 18f), dp(context, 14f))
-        background = roundedBg(
+        setPadding(dp(context, 18f), dp(context, 17f), dp(context, 18f), dp(context, 15f))
+        background = gradientBg(
+            Theme.BG_ELEVATED,
             Theme.BG_SURFACE,
-            dp(context, 18f).toFloat(),
-            Theme.SECONDARY_DEEP,
+            dp(context, 20f).toFloat(),
+            UiKit.withAlpha(Theme.ACCENT_ICE, 0.22f),
             dp(context, 1f)
         )
     }
@@ -201,14 +269,19 @@ object UiKit {
         val dialog = Dialog(context, android.R.style.Theme_Translucent_NoTitleBar)
         val root = FrameLayout(context).apply {
             setPadding(dp(context, 20f), dp(context, 20f), dp(context, 20f), dp(context, 20f))
-            addView(card, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ))
+            addView(
+                card,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
         }
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.55f)
             if (context !is android.app.Activity) {
                 setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
             }
@@ -216,8 +289,20 @@ object UiKit {
         dialog.setOnShowListener {
             val w = (context.resources.displayMetrics.widthPixels * 0.86f).toInt()
             dialog.window?.setLayout(w, WindowManager.LayoutParams.WRAP_CONTENT)
+            if (areAnimationsEnabled(context)) {
+                dialog.window?.decorView?.let { decor ->
+                    decor.alpha = 0f
+                    decor.animate().alpha(1f).setDuration(170L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+            }
         }
         return dialog
+    }
+
+    private fun showDialog(dialog: Dialog) {
+        runCatching { dialog.show() }
     }
 
     fun showMessageDialog(context: Context, title: String, message: String) {
@@ -233,7 +318,7 @@ object UiKit {
             setTextColor(Theme.TEXT_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setLineSpacing(dp(context, 3f).toFloat(), 1f)
-            setPadding(0, dp(context, 8f), 0, dp(context, 4f))
+            setPadding(0, dp(context, 9f), 0, dp(context, 4f))
         })
         val dialog = createDialog(context, card)
         val btn = primaryButton(context, "知道了").apply {
@@ -244,7 +329,7 @@ object UiKit {
         ).apply {
             topMargin = dp(context, 12f)
         })
-        dialog.show()
+        showDialog(dialog)
     }
 
     fun showDetailDialog(context: Context, title: String, desc: String) {
@@ -270,7 +355,7 @@ object UiKit {
             setTextColor(Theme.TEXT_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setLineSpacing(dp(context, 3f).toFloat(), 1f)
-            setPadding(0, dp(context, 8f), 0, dp(context, 8f))
+            setPadding(0, dp(context, 9f), 0, dp(context, 8f))
         })
 
         val dialog = createDialog(context, card)
@@ -294,9 +379,9 @@ object UiKit {
         card.addView(row, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = dp(context, 6f)
+            topMargin = dp(context, 8f)
         })
-        dialog.show()
+        showDialog(dialog)
     }
 
     fun showOptionDialog(
@@ -321,10 +406,11 @@ object UiKit {
                 setTextColor(Theme.TEXT_PRIMARY)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setLineSpacing(dp(context, 2f).toFloat(), 1f)
-                setPadding(dp(context, 12f), dp(context, 10f), dp(context, 12f), dp(context, 10f))
-                background = roundedBg(
+                setPadding(dp(context, 13f), dp(context, 11f), dp(context, 13f), dp(context, 11f))
+                background = gradientBg(
                     Theme.BG_ELEVATED,
-                    dp(context, 12f).toFloat(),
+                    Theme.BG_SURFACE,
+                    dp(context, 13f).toFloat(),
                     Theme.SECONDARY_DEEP,
                     dp(context, 1f)
                 )
@@ -342,7 +428,7 @@ object UiKit {
                 topMargin = dp(context, 6f)
             })
         }
-        dialog.show()
+        showDialog(dialog)
     }
 
     fun buildToggleRow(
@@ -357,6 +443,7 @@ object UiKit {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(context, if (compact) 7f else 10f), 0, dp(context, if (compact) 7f else 10f))
+            isClickable = true
         }
 
         val label = TextView(context).apply {
@@ -377,7 +464,7 @@ object UiKit {
                 background = roundedBg(
                     Theme.BG_ELEVATED,
                     dp(context, 11f).toFloat(),
-                    Theme.ACCENT_ICE,
+                    UiKit.withAlpha(Theme.ACCENT_ICE, 0.55f),
                     dp(context, 1f)
                 )
                 layoutParams = LinearLayout.LayoutParams(dp(context, 22f), dp(context, 22f)).apply {
@@ -390,50 +477,19 @@ object UiKit {
             row.addView(infoBtn)
         }
 
-        val trackW = dp(context, if (compact) 36f else 42f)
-        val trackH = dp(context, if (compact) 19f else 23f)
-        val knobD = dp(context, if (compact) 15f else 19f)
-        val margin = dp(context, 2f)
-
-        val track = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(trackW, trackH)
-        }
-
-        val knob = View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(knobD, knobD)
-        }
-        track.addView(knob)
-
-        fun render(state: Boolean) {
-            track.background = roundedBg(
-                if (state) Theme.ACCENT_ICE else Theme.SECONDARY_DEEP,
-                trackH.toFloat()
+        val sw = SkySwitch(context, compact).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                dp(context, if (compact) 38f else 44f),
+                dp(context, if (compact) 22f else 25f)
             )
-            val lpKnob = knob.layoutParams as LinearLayout.LayoutParams
-            lpKnob.width = knobD
-            lpKnob.height = knobD
-            lpKnob.leftMargin = if (state) trackW - knobD - margin else margin
-            knob.layoutParams = lpKnob
-            knob.background = roundedBg(
-                if (state) Theme.BG_DEEP else Theme.TEXT_SECONDARY,
-                knobD.toFloat() / 2f
-            )
-            knob.requestLayout()
+            setCheckedImmediate(getter())
         }
-
-        render(getter())
-        row.addView(track)
+        row.addView(sw)
 
         row.setOnClickListener {
             val next = !getter()
             onChanged(next)
-            render(next)
-            if (areAnimationsEnabled(context)) {
-                track.animate().scaleX(0.92f).setDuration(70L).withEndAction {
-                    track.animate().scaleX(1f).setDuration(110L).start()
-                }.start()
-            }
+            sw.animateTo(next)
         }
         return row
     }
@@ -477,7 +533,7 @@ object UiKit {
                 background = roundedBg(
                     Theme.BG_ELEVATED,
                     dp(context, 11f).toFloat(),
-                    Theme.ACCENT_ICE,
+                    UiKit.withAlpha(Theme.ACCENT_ICE, 0.55f),
                     dp(context, 1f)
                 )
                 layoutParams = LinearLayout.LayoutParams(dp(context, 22f), dp(context, 22f)).apply {
@@ -495,6 +551,7 @@ object UiKit {
             setTextColor(Theme.ACCENT_ICE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
             typeface = Typeface.create("monospace", Typeface.BOLD)
+            setPadding(dp(context, 8f), 0, 0, 0)
         }
         titleRow.addView(valueText)
         wrapper.addView(titleRow)
@@ -505,9 +562,91 @@ object UiKit {
         }
         wrapper.addView(slider, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(context, if (compact) 28f else 34f)
+            dp(context, if (compact) 30f else 36f)
         ))
         return wrapper
+    }
+}
+
+private class SkySwitch(
+    context: Context,
+    private val compact: Boolean = false
+) : View(context) {
+
+    private val density = resources.displayMetrics.density
+    private val widthPx = ((if (compact) 38f else 44f) * density).toInt()
+    private val heightPx = ((if (compact) 22f else 25f) * density).toInt()
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val evaluator = ArgbEvaluator()
+
+    private var progress = 0f
+    private var animator: ValueAnimator? = null
+
+    fun setCheckedImmediate(checked: Boolean) {
+        animator?.cancel()
+        animator = null
+        progress = if (checked) 1f else 0f
+        invalidate()
+    }
+
+    fun animateTo(checked: Boolean) {
+        val target = if (checked) 1f else 0f
+        if (progress == target) return
+        animator?.cancel()
+        if (!UiKit.areAnimationsEnabled(context)) {
+            progress = target
+            invalidate()
+            return
+        }
+        animator = ValueAnimator.ofFloat(progress, target).apply {
+            duration = 170L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(widthPx, heightPx)
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val r = h / 2f
+
+        val trackColor = evaluator.evaluate(
+            progress,
+            Theme.SECONDARY_DEEP,
+            Theme.ACCENT_ICE
+        ) as Int
+        trackPaint.color = trackColor
+        canvas.drawRoundRect(0f, 0f, w, h, r, r, trackPaint)
+
+        val margin = 3f * density
+        val thumbR = (h - margin * 2f) / 2f
+        val startX = margin + thumbR
+        val endX = w - margin - thumbR
+        val cx = startX + (endX - startX) * progress
+        val cy = h / 2f
+
+        val thumbColor = evaluator.evaluate(
+            progress,
+            Theme.TEXT_SECONDARY,
+            Theme.BG_DEEP
+        ) as Int
+        thumbPaint.color = thumbColor
+        canvas.drawCircle(cx, cy, thumbR, thumbPaint)
     }
 }
 
@@ -520,8 +659,9 @@ private class SkySlider(
 ) : View(context) {
 
     private val density = resources.displayMetrics.density
-    private val trackH = 4f * density
+    private val trackH = 4.5f * density
     private val thumbR = 8f * density
+
     private val trackBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Theme.SECONDARY_DEEP
         style = Paint.Style.FILL
@@ -540,16 +680,30 @@ private class SkySlider(
     }
 
     private var value = initial
+    private var gradient: LinearGradient? = null
 
     init {
         isClickable = true
-        minimumHeight = (32f * density).toInt()
+        minimumHeight = (34f * density).toInt()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (32f * density).toInt()
+        val h = (34f * density).toInt()
         setMeasuredDimension(w, resolveSize(h, heightMeasureSpec))
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val left = paddingLeft + thumbR
+        val right = w - paddingRight - thumbR
+        gradient = if (right > left) {
+            LinearGradient(
+                left, 0f, right, 0f,
+                Theme.ACCENT_ICE, Theme.ACCENT_LIGHT,
+                Shader.TileMode.CLAMP
+            )
+        } else null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -564,7 +718,11 @@ private class SkySlider(
         val range = (maxValue - minValue).coerceAtLeast(0.0001f)
         val ratio = ((value - minValue) / range).coerceIn(0f, 1f)
         val x = left + (right - left) * ratio
+
+        trackFg.shader = gradient
         canvas.drawRoundRect(left, cy - midY, x, cy + midY, midY, midY, trackFg)
+        trackFg.shader = null
+
         canvas.drawCircle(x, cy, thumbR, thumbPaint)
         canvas.drawCircle(x, cy, thumbR * 0.48f, thumbInner)
     }

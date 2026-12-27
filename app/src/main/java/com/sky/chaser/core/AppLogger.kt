@@ -13,7 +13,13 @@ object AppLogger {
     private const val MAX_SIZE_BYTES = 2 * 1024 * 1024L
 
     private val lock = Any()
-    private val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+
+    // SimpleDateFormat 不是线程安全的，多个线程同时写日志会导致崩溃
+    private val dateFmt = ThreadLocal.withInitial {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    }
+
+    @Volatile
     private var logFile: File? = null
 
     fun init(context: Context) {
@@ -45,9 +51,10 @@ object AppLogger {
     fun e(tag: String, msg: String, t: Throwable? = null) = write("E", tag, msg, t)
 
     private fun write(level: String, tag: String, msg: String, t: Throwable?) {
-        val time = dateFmt.format(Date())
-        val sb = StringBuilder()
-        sb.append(time).append(" [").append(level).append("] ").append(tag).append(": ").append(msg).append('\n')
+        val time = dateFmt.get()?.format(Date()) ?: ""
+        val sb = StringBuilder(64 + msg.length)
+        sb.append(time).append(" [").append(level).append("] ")
+            .append(tag).append(": ").append(msg).append('\n')
         if (t != null) {
             runCatching { sb.append(t.stackTraceToString()).append('\n') }
         }

@@ -11,23 +11,22 @@ import com.sky.chaser.core.AppLogger
 object StarChartAutoLight {
 
     private const val TAG = "StarChart"
-    private const val PAGE_TAP_DELAY_MS = 260L
-    private const val PAGE_SWIPE_DELAY_MS = 700L
     private const val MAX_PAGES = 12
 
-    // 列表模式点击 X 比例；如果实际点火按钮在右侧可改为 0.82f
-    private const val LIST_TAP_X_RATIO = 0.50f
+    // 3 列 × 5 行矩阵
+    private val GRID_COL_X_RATIOS = floatArrayOf(0.27f, 0.49f, 0.70f)
+    private val GRID_ROW_Y_RATIOS = floatArrayOf(0.302f, 0.414f, 0.527f, 0.641f, 0.755f)
 
-    // 每页列表行纵向分布（从上到下）
-    private val LIST_ROW_Y_RATIOS = floatArrayOf(
-        0.22f, 0.31f, 0.40f, 0.49f, 0.58f, 0.67f, 0.76f
-    )
+    // 右侧翻页箭头按钮
+    private const val PAGE_NEXT_X_RATIO = 0.975f
+    private const val PAGE_NEXT_Y_RATIO = 0.50f
 
-    // 左滑翻页的位置参数
-    private const val SWIPE_START_X_RATIO = 0.80f
-    private const val SWIPE_END_X_RATIO = 0.20f
-    private const val SWIPE_Y_RATIO = 0.50f
-    private const val SWIPE_DURATION_MS = 300L
+    // 点击节奏（太快会点不着火 / 第一次只收心火）
+    private const val TAP_DURATION_MS = 60L
+    private const val DOUBLE_TAP_INTERVAL_MS = 600L
+    private const val CELL_SETTLE_DELAY_MS = 450L
+    private const val PAGE_TURN_CLICK_DELAY_MS = 450L
+    private const val PAGE_TURN_DELAY_MS = 900L
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -45,8 +44,13 @@ object StarChartAutoLight {
         this.onFinished = onFinished
         running = true
         page = 0
-        AppLogger.i(TAG, "开始列表模式星盘点火，最大页数=$MAX_PAGES")
-        runPage(context.applicationContext)
+        val (w, h) = screenSize(context.applicationContext)
+        AppLogger.i(
+            TAG,
+            "开始星盘点火 网格=${GRID_COL_X_RATIOS.size}x${GRID_ROW_Y_RATIOS.size} " +
+                "screen=${w}x${h} maxPages=$MAX_PAGES"
+        )
+        runPage(w, h)
         return true
     }
 
@@ -56,11 +60,11 @@ object StarChartAutoLight {
         handler.removeCallbacksAndMessages(null)
         val cb = onFinished
         onFinished = null
-        AppLogger.i(TAG, "停止列表模式星盘点火")
+        AppLogger.i(TAG, "停止星盘点火")
         cb?.invoke()
     }
 
-    private fun runPage(context: Context) {
+    private fun runPage(w: Int, h: Int) {
         if (!running) return
         if (page >= MAX_PAGES) {
             AppLogger.i(TAG, "已达到最大页数 $MAX_PAGES，停止")
@@ -68,35 +72,57 @@ object StarChartAutoLight {
             return
         }
 
-        val (w, h) = screenSize(context)
-        val tapX = w * LIST_TAP_X_RATIO
-        var rowIndex = 0
+        AppLogger.i(TAG, "开始第 ${page + 1} 页")
+        var row = 0
+        var col = 0
 
-        fun nextTap() {
+        fun nextCell() {
             if (!running) return
-            if (rowIndex >= LIST_ROW_Y_RATIOS.size) {
-                handler.postDelayed({
-                    if (!running) return@postDelayed
-
-                    // 左滑翻到下一页
-                    SkyAccessibilityService.swipe(
-                        w * SWIPE_START_X_RATIO, h * SWIPE_Y_RATIO,
-                        w * SWIPE_END_X_RATIO, h * SWIPE_Y_RATIO,
-                        SWIPE_DURATION_MS
-                    )
-                    page++
-                    handler.postDelayed({ runPage(context) }, PAGE_SWIPE_DELAY_MS)
-                }, 260L)
+            if (row >= GRID_ROW_Y_RATIOS.size) {
+                turnPage(w, h)
                 return
             }
 
-            val y = h * LIST_ROW_Y_RATIOS[rowIndex]
-            rowIndex++
-            SkyAccessibilityService.tap(tapX, y)
-            handler.postDelayed({ nextTap() }, PAGE_TAP_DELAY_MS)
+            val x = w * GRID_COL_X_RATIOS[col]
+            val y = h * GRID_ROW_Y_RATIOS[row]
+
+            // 第一次点击：可能收心火或触发状态
+            SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)
+
+            // 第二次点击：真正点火
+            handler.postDelayed({
+                if (!running) return@postDelayed
+                SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)
+                handler.postDelayed({
+                    if (!running) return@postDelayed
+                    col++
+                    if (col >= GRID_COL_X_RATIOS.size) {
+                        col = 0
+                        row++
+                    }
+                    nextCell()
+                }, CELL_SETTLE_DELAY_MS)
+            }, DOUBLE_TAP_INTERVAL_MS)
         }
 
-        nextTap()
+        nextCell()
+    }
+
+    private fun turnPage(w: Int, h: Int) {
+        if (!running) return
+        handler.postDelayed({
+            if (!running) return@postDelayed
+
+            // 点击右侧圆形按钮翻到下一页
+            val x = w * PAGE_NEXT_X_RATIO
+            val y = h * PAGE_NEXT_Y_RATIO
+            SkyAccessibilityService.tap(x, y, TAP_DURATION_MS)
+
+            page++
+            handler.postDelayed({
+                if (running) runPage(w, h)
+            }, PAGE_TURN_DELAY_MS)
+        }, PAGE_TURN_CLICK_DELAY_MS)
     }
 
     private fun screenSize(context: Context): Pair<Int, Int> {

@@ -9,7 +9,7 @@ object OverlaySettings {
 
     private const val PREFS = "sky_overlay_settings"
     private const val KEY_SETTINGS_VERSION = "settings_version"
-    private const val CURRENT_SETTINGS_VERSION = 4
+    private const val CURRENT_SETTINGS_VERSION = 5
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var saveRunnable: Runnable? = null
@@ -21,7 +21,7 @@ object OverlaySettings {
     @Volatile var drawStatus: Boolean = true
     @Volatile var drawId: Boolean = false
 
-    @Volatile var captureFps: Int = 30
+    @Volatile var captureFps: Int = 60
     @Volatile var captureScale: Float = 0.4f
     @Volatile var confidence: Float = 0.18f
     @Volatile var iou: Float = 0.45f
@@ -45,8 +45,9 @@ object OverlaySettings {
     // 无翼账号安全标记：true = 无翼，禁止一切金人拾取
     @Volatile var winglessAccount: Boolean = false
 
-    val classEnabled = BooleanArray(7) { true }
+    val classEnabled = BooleanArray(32) { true }
 
+    private val listenerLock = Any()
     private val listeners = mutableListOf<() -> Unit>()
 
     private fun prefs(c: Context): SharedPreferences =
@@ -56,14 +57,14 @@ object OverlaySettings {
         val p = prefs(c)
         val version = p.getInt(KEY_SETTINGS_VERSION, 1)
 
-        if (version < CURRENT_SETTINGS_VERSION) {
+        if (version < 4) {
             drawMaster = true
             drawBox = true
             drawRay = true
             drawName = true
             drawStatus = true
             drawId = false
-            captureFps = 30
+            captureFps = 60
             captureScale = 0.4f
             confidence = 0.18f
             iou = 0.45f
@@ -92,7 +93,7 @@ object OverlaySettings {
         drawStatus = p.getBoolean("draw_status", true)
         drawId = p.getBoolean("draw_id", false)
 
-        captureFps = p.getInt("capture_fps", 30).coerceIn(1, 30)
+        captureFps = p.getInt("capture_fps", 60).coerceIn(1, 60)
         captureScale = p.getFloat("capture_scale", 0.4f).coerceIn(0.2f, 1.0f)
         confidence = p.getFloat("confidence", 0.18f).coerceIn(0.05f, 0.90f)
         iou = p.getFloat("iou", 0.45f).coerceIn(0.10f, 0.90f)
@@ -116,10 +117,15 @@ object OverlaySettings {
         for (i in classEnabled.indices) {
             classEnabled[i] = p.getBoolean("cls_$i", true)
         }
+
+        if (version < CURRENT_SETTINGS_VERSION) {
+            captureFps = 60
+            saveNow(c)
+        }
     }
 
     fun saveNow(c: Context) {
-        prefs(c).edit()
+        val editor = prefs(c).edit()
             .putInt(KEY_SETTINGS_VERSION, CURRENT_SETTINGS_VERSION)
             .putBoolean("draw_master", drawMaster)
             .putBoolean("draw_box", drawBox)
@@ -144,11 +150,11 @@ object OverlaySettings {
             .putBoolean("auto_gesture_flower", autoGestureFlower)
             .putBoolean("auto_gesture_dye", autoGestureDye)
             .putBoolean("wingless_account", winglessAccount)
-            .apply()
 
         for (i in classEnabled.indices) {
-            prefs(c).edit().putBoolean("cls_$i", classEnabled[i]).apply()
+            editor.putBoolean("cls_$i", classEnabled[i])
         }
+        editor.apply()
     }
 
     fun saveAsync(c: Context) {
@@ -160,15 +166,19 @@ object OverlaySettings {
     }
 
     fun addListener(l: () -> Unit) {
-        listeners.add(l)
+        synchronized(listenerLock) {
+            listeners.add(l)
+        }
     }
 
     fun removeListener(l: () -> Unit) {
-        listeners.remove(l)
+        synchronized(listenerLock) {
+            listeners.remove(l)
+        }
     }
 
     fun notifyChanged() {
-        val copy = listeners.toList()
+        val copy = synchronized(listenerLock) { listeners.toList() }
         mainHandler.post {
             copy.forEach { it() }
         }

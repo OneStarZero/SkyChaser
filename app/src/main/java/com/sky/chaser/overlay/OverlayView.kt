@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.view.View
 import com.sky.chaser.capture.DetectedObject
 import com.sky.chaser.core.OverlaySettings
@@ -14,30 +15,32 @@ import com.sky.chaser.core.UiKit
 class OverlayView(context: Context) : View(context) {
 
     private val tagColors = intArrayOf(
-        Color.parseColor("#64748B"),
+        Color.parseColor("#38BDF8"),
         Color.parseColor("#2DD4BF"),
         Color.parseColor("#A3E635"),
         Color.parseColor("#F87171"),
-        Color.parseColor("#38BDF8"),
+        Color.parseColor("#C084FC"),
         Color.parseColor("#FBBF24"),
         Color.parseColor("#E2E8F0")
     )
 
-    private val padPx = UiKit.dp(context, 3f).toFloat()
-    private val tagHeightPx = UiKit.dp(context, 18f).toFloat()
-    private val tagCornerPx = UiKit.dp(context, Theme.R3).toFloat()
+    private val padPx = UiKit.dp(context, 4f).toFloat()
+    private val tagHeightPx = UiKit.dp(context, 19f).toFloat()
+    private val tagCornerPx = UiKit.dp(context, 5f).toFloat()
     private val textBaselineOffset = UiKit.dp(context, 1f).toFloat()
-    private val anchorRadius = UiKit.dp(context, 4f).toFloat()
-    private val targetRadiusMain = UiKit.dp(context, 5f).toFloat()
-    private val targetRadiusOther = UiKit.dp(context, 3f).toFloat()
+    private val anchorRadius = UiKit.dp(context, 4.5f).toFloat()
+    private val targetRadiusMain = UiKit.dp(context, 5.5f).toFloat()
+    private val targetRadiusOther = UiKit.dp(context, 3.2f).toFloat()
+    private val boxCornerPx = UiKit.dp(context, 4f).toFloat()
     private val strokeWidth = UiKit.dp(context, 2f).toFloat()
-    private val mainStrokeWidth = UiKit.dp(context, 2.7f).toFloat()
+    private val mainStrokeWidth = UiKit.dp(context, 2.8f).toFloat()
 
     private val boxPaints = tagColors.map { c ->
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = this@OverlayView.strokeWidth
             color = c
+            alpha = 210
         }
     }
 
@@ -53,27 +56,28 @@ class OverlayView(context: Context) : View(context) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = c
-            alpha = 235
+            alpha = 238
         }
     }
 
     private val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = UiKit.dp(context, 11f).toFloat()
         color = Color.parseColor("#07101F")
-        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
 
     private val rayMainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = strokeWidth
         color = Theme.ACCENT_ICE
+        alpha = 220
     }
 
     private val rayOtherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = strokeWidth * 0.75f
+        strokeWidth = strokeWidth * 0.7f
         color = Theme.ACCENT_ICE
-        alpha = 120
+        alpha = 90
     }
 
     private val rayDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -87,10 +91,18 @@ class OverlayView(context: Context) : View(context) {
         color = Theme.ACCENT_ICE
     }
 
+    private val mainHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Theme.ACCENT_ICE
+        alpha = 38
+    }
+
     private val labelBuilder = StringBuilder(48)
 
     @Volatile private var objects: List<DetectedObject> = emptyList()
     @Volatile private var main: DetectedObject? = null
+
+    private var safeTopPx = -1f
 
     fun submit(list: List<DetectedObject>, mainObj: DetectedObject?) {
         objects = list
@@ -100,6 +112,11 @@ class OverlayView(context: Context) : View(context) {
 
     fun refresh() {
         postInvalidateOnAnimation()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        safeTopPx = SafeArea.top(context).toFloat()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -112,7 +129,11 @@ class OverlayView(context: Context) : View(context) {
         val vh = height.toFloat()
         if (vw <= 0f || vh <= 0f) return
 
-        val safeTop = SafeArea.top(context).toFloat()
+        if (safeTopPx < 0f) {
+            safeTopPx = SafeArea.top(context).toFloat()
+        }
+        val safeTop = safeTopPx
+
         val drawRay = OverlaySettings.drawRay
         val drawBox = OverlaySettings.drawBox
         val drawName = OverlaySettings.drawName
@@ -136,10 +157,10 @@ class OverlayView(context: Context) : View(context) {
             val b = obj.bbox.bottom * vh
             val isMain = obj.id == mainId
 
-            // 所有目标都画追踪线，主目标高亮，其余半透明
+            val tx = obj.centerX * vw
+            val ty = obj.centerY * vh
+
             if (drawRay) {
-                val tx = obj.centerX * vw
-                val ty = obj.centerY * vh
                 canvas.drawLine(
                     anchorX, anchorY, tx, ty,
                     if (isMain) rayMainPaint else rayOtherPaint
@@ -155,9 +176,14 @@ class OverlayView(context: Context) : View(context) {
                 }
             }
 
+            if (isMain) {
+                canvas.drawCircle(tx, ty, targetRadiusMain * 2.6f, mainHaloPaint)
+            }
+
             if (drawBox) {
-                canvas.drawRect(
+                canvas.drawRoundRect(
                     l, t, r, b,
+                    boxCornerPx, boxCornerPx,
                     if (isMain) mainBoxPaints[colorIdx] else boxPaints[colorIdx]
                 )
             }
@@ -176,6 +202,7 @@ class OverlayView(context: Context) : View(context) {
                 val tagWidth = textWidth + padPx * 2f
                 var tagLeft = l
                 if (tagLeft + tagWidth > vw) tagLeft = (vw - tagWidth).coerceAtLeast(0f)
+                if (tagLeft < 0f) tagLeft = 0f
                 var tagTop = t - tagHeightPx - padPx
                 if (tagTop < safeTop) tagTop = t + padPx
 

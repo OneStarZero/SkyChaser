@@ -3,6 +3,7 @@ package com.sky.chaser.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
@@ -56,13 +57,36 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(
                 UiKit.dp(this@SettingsActivity, 20f),
-                SafeArea.top(this@SettingsActivity) + UiKit.dp(this@SettingsActivity, 20f),
+                SafeArea.top(this@SettingsActivity) + UiKit.dp(this@SettingsActivity, 16f),
                 UiKit.dp(this@SettingsActivity, 20f),
                 SafeArea.bottom(this@SettingsActivity) + UiKit.dp(this@SettingsActivity, 28f)
             )
         }
 
-        container.addView(UiKit.title(this, "设置"))
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val back = TextView(this).apply {
+            text = "‹ 返回"
+            setTextColor(Theme.ACCENT_ICE)
+            textSize = 16f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(
+                0,
+                UiKit.dp(this@SettingsActivity, 4f),
+                UiKit.dp(this@SettingsActivity, 14f),
+                UiKit.dp(this@SettingsActivity, 4f)
+            )
+            isClickable = true
+            setOnClickListener { finish() }
+            UiKit.pressScale(this)
+        }
+        topRow.addView(back)
+        topRow.addView(UiKit.title(this, "设置"), LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        container.addView(topRow)
         container.addView(UiKit.body(this, "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"))
 
         scroll.addView(container)
@@ -71,7 +95,7 @@ class SettingsActivity : Activity() {
         ))
         setContentView(rootFrame)
 
-        UiKit.animateIn(container, this, 180L)
+        UiKit.animateIn(container, this, 200L)
     }
 
     override fun onResume() {
@@ -93,27 +117,43 @@ class SettingsActivity : Activity() {
                         PermissionChecker.KEY_MEDIA_PROJECTION -> requestProjection()
                         PermissionChecker.KEY_NOTIFICATION -> PermissionChecker.openNotificationSettings(this@SettingsActivity)
                         PermissionChecker.KEY_ACCESSIBILITY -> PermissionChecker.openAccessibilitySettings(this@SettingsActivity)
+                        PermissionChecker.KEY_BATTERY -> PermissionChecker.openBatteryOptimizationSettings(this@SettingsActivity)
                     }
                 }
             }
-            card.addView(TextView(this).apply {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            textCol.addView(TextView(this).apply {
                 text = item.title
                 setTextColor(Theme.TEXT_PRIMARY)
                 textSize = 14f
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             })
-            card.addView(TextView(this).apply {
+            textCol.addView(TextView(this).apply {
                 text = item.desc
                 setTextColor(Theme.TEXT_SECONDARY)
                 textSize = 12f
                 setPadding(0, UiKit.dp(this@SettingsActivity, 3f), 0, 0)
             })
-            card.addView(TextView(this).apply {
-                text = if (item.granted) "已授权" else "未授权"
-                setTextColor(if (item.granted) Theme.SUCCESS else Theme.WARNING)
-                textSize = 12f
-                setPadding(0, UiKit.dp(this@SettingsActivity, 4f), 0, 0)
+            row.addView(textCol)
+
+            val pill = UiKit.pill(
+                this,
+                if (item.granted) "已授权" else "未授权",
+                if (item.granted) Theme.SUCCESS else Theme.WARNING
+            )
+            row.addView(pill, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = UiKit.dp(this@SettingsActivity, 8f)
             })
+            card.addView(row)
             container.addView(card, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
@@ -131,14 +171,38 @@ class SettingsActivity : Activity() {
                 setTextColor(Theme.WARNING)
                 textSize = 13f
             })
-            container.addView(card)
+            container.addView(card, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = UiKit.dp(this@SettingsActivity, 8f)
+            })
         } else {
             val hint = UiKit.card(this)
-            hint.addView(TextView(this).apply {
-                text = "TFLite 当前：${effectiveTflite(models)}\nNCNN 当前：${effectiveNcnn(models)}\n切换后重新开启悬浮窗生效"
+            val hintRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            hintRow.addView(TextView(this).apply {
+                text = "当前模型"
                 setTextColor(Theme.TEXT_SECONDARY)
                 textSize = 12f
-                setLineSpacing(UiKit.dp(this@SettingsActivity, 2f).toFloat(), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            hintRow.addView(
+                UiKit.pill(this, "TFLite ${effectiveTflite(models)}", Theme.ACCENT_ICE),
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = UiKit.dp(this@SettingsActivity, 6f)
+                }
+            )
+            hintRow.addView(UiKit.pill(this, "NCNN ${effectiveNcnn(models)}", Theme.SUCCESS))
+            hint.addView(hintRow)
+            hint.addView(TextView(this).apply {
+                text = "切换后重新开启悬浮窗生效"
+                setTextColor(Theme.TEXT_SECONDARY)
+                textSize = 12f
+                setPadding(0, UiKit.dp(this@SettingsActivity, 7f), 0, 0)
             })
             container.addView(hint, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -148,17 +212,39 @@ class SettingsActivity : Activity() {
 
             models.forEach { m ->
                 val card = UiKit.card(this)
-                card.addView(TextView(this).apply {
+                val titleRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                titleRow.addView(TextView(this).apply {
                     text = "OneStar YOLOv8n · ${m.category}"
                     setTextColor(Theme.ACCENT_ICE)
                     textSize = 14f
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
+                val tfliteSelected = m.tfliteAsset != null &&
+                    m.category.equals(effectiveTflite(models), ignoreCase = true)
+                val ncnnSelected = m.ncnnParamAsset != null && m.ncnnBinAsset != null &&
+                    m.category.equals(effectiveNcnn(models), ignoreCase = true)
+                if (tfliteSelected || ncnnSelected) {
+                    titleRow.addView(UiKit.pill(
+                        this,
+                        when {
+                            tfliteSelected && ncnnSelected -> "双引擎当前"
+                            tfliteSelected -> "TFLite 当前"
+                            else -> "NCNN 当前"
+                        },
+                        Theme.SUCCESS
+                    ))
+                }
+                card.addView(titleRow)
+
                 card.addView(TextView(this).apply {
                     text = ModelAssets.categoryDescription(m.category)
                     setTextColor(Theme.TEXT_SECONDARY)
                     textSize = 12f
-                    setPadding(0, UiKit.dp(this@SettingsActivity, 4f), 0, 0)
+                    setPadding(0, UiKit.dp(this@SettingsActivity, 5f), 0, 0)
                 })
 
                 if (m.tfliteAsset != null) {
@@ -166,7 +252,7 @@ class SettingsActivity : Activity() {
                         text = "TFLite：${m.tfliteAsset}（${ModelAssets.formatSize(m.tfliteBytes)}）"
                         setTextColor(Theme.TEXT_PRIMARY)
                         textSize = 12f
-                        setPadding(0, UiKit.dp(this@SettingsActivity, 6f), 0, 0)
+                        setPadding(0, UiKit.dp(this@SettingsActivity, 7f), 0, 0)
                     })
                 }
                 if (m.ncnnParamAsset != null && m.ncnnBinAsset != null) {
@@ -184,8 +270,7 @@ class SettingsActivity : Activity() {
                 }
 
                 if (m.tfliteAsset != null) {
-                    val selected = m.category.equals(effectiveTflite(models), ignoreCase = true)
-                    val btn = if (selected) {
+                    val btn = if (tfliteSelected) {
                         UiKit.primaryButton(this, "TFLite 已选")
                     } else {
                         UiKit.secondaryButton(this, "使用 TFLite").apply {
@@ -203,8 +288,7 @@ class SettingsActivity : Activity() {
                 }
 
                 if (m.ncnnParamAsset != null && m.ncnnBinAsset != null) {
-                    val selected = m.category.equals(effectiveNcnn(models), ignoreCase = true)
-                    val btn = if (selected) {
+                    val btn = if (ncnnSelected) {
                         UiKit.primaryButton(this, "NCNN 已选")
                     } else {
                         UiKit.secondaryButton(this, "使用 NCNN").apply {
@@ -236,12 +320,14 @@ class SettingsActivity : Activity() {
 
         // 维护
         container.addView(UiKit.section(this, "维护"))
-        val clearCard = UiKit.card(this).apply { setOnClickListener { clearCaches() } }
+        val clearCard = UiKit.card(this).apply {
+            setOnClickListener { clearCaches() }
+        }
         clearCard.addView(TextView(this).apply {
             text = "清除缓存"
             setTextColor(Theme.TEXT_PRIMARY)
             textSize = 14f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
         clearCard.addView(TextView(this).apply {
             text = "清理检测日志、临时文件，不影响设置和内置模型"
@@ -257,12 +343,14 @@ class SettingsActivity : Activity() {
 
         // 应用信息
         container.addView(UiKit.section(this, "应用信息"))
-        val updateCard = UiKit.card(this).apply { setOnClickListener { checkUpdate() } }
+        val updateCard = UiKit.card(this).apply {
+            setOnClickListener { checkUpdate() }
+        }
         updateCard.addView(TextView(this).apply {
             text = "检查更新"
             setTextColor(Theme.TEXT_PRIMARY)
             textSize = 14f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
         updateStatus = TextView(this).apply {
             text = "点击检测"
@@ -284,7 +372,7 @@ class SettingsActivity : Activity() {
             text = "项目地址"
             setTextColor(Theme.TEXT_PRIMARY)
             textSize = 14f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
         githubCard.addView(TextView(this).apply {
             text = "OneStarZero/SkyChaser"
@@ -323,8 +411,10 @@ class SettingsActivity : Activity() {
             cacheDir.listFiles()?.forEach { it.deleteRecursively() }
             AppLogger.i("SettingsActivity", "已清除缓存")
             AppLogger.init(applicationContext)
+            UiKit.showMessageDialog(this, "已清理", "缓存与检测日志已清除。")
         } catch (t: Throwable) {
             AppLogger.e("SettingsActivity", "清除缓存失败: ${t.message}")
+            UiKit.showMessageDialog(this, "清理失败", t.message ?: "未知错误")
         }
     }
 

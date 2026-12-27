@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -27,6 +29,8 @@ import com.sky.chaser.service.SkyChaserService
 class MainActivity : Activity() {
 
     private lateinit var permStatus: TextView
+    private lateinit var enginePill: TextView
+    private lateinit var statusDot: View
     private lateinit var content: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,7 +74,7 @@ class MainActivity : Activity() {
 
         val iconView = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                UiKit.dp(this@MainActivity, 54f), UiKit.dp(this@MainActivity, 54f)
+                UiKit.dp(this@MainActivity, 56f), UiKit.dp(this@MainActivity, 56f)
             )
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageBitmap(
@@ -83,12 +87,13 @@ class MainActivity : Activity() {
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = UiKit.dp(this@MainActivity, 12f)
+                marginStart = UiKit.dp(this@MainActivity, 13f)
             }
         }
         titleCol.addView(UiKit.title(this, "SkyChaser"))
         titleCol.addView(UiKit.body(this, "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"))
         headerRow.addView(titleCol)
+
         headerCard.addView(headerRow)
         content.addView(headerCard, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -96,23 +101,44 @@ class MainActivity : Activity() {
 
         // 状态卡片
         val statusCard = UiKit.card(this)
-        statusCard.addView(TextView(this).apply {
+        val statusHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                UiKit.dp(this@MainActivity, 9f), UiKit.dp(this@MainActivity, 9f)
+            ).apply {
+                marginEnd = UiKit.dp(this@MainActivity, 7f)
+            }
+            background = UiKit.roundedBg(Theme.WARNING, UiKit.dp(this@MainActivity, 999f).toFloat())
+        }
+        statusHeader.addView(statusDot)
+        statusHeader.addView(TextView(this).apply {
             text = "运行状态"
-            setTextColor(Theme.ACCENT_ICE)
-            textSize = 13f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(Theme.TEXT_PRIMARY)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         })
+        statusHeader.addView(View(this), LinearLayout.LayoutParams(
+            0, 1, 1f
+        ))
+        enginePill = UiKit.pill(this, "引擎 · ${OverlaySettings.engine.label}", Theme.ACCENT_ICE)
+        statusHeader.addView(enginePill)
+        statusCard.addView(statusHeader)
+
         permStatus = TextView(this).apply {
             text = "权限检测中"
             setTextColor(Theme.TEXT_SECONDARY)
             textSize = 13f
-            setPadding(0, UiKit.dp(this@MainActivity, 6f), 0, 0)
+            setLineSpacing(UiKit.dp(this@MainActivity, 2f).toFloat(), 1f)
+            setPadding(0, UiKit.dp(this@MainActivity, 9f), 0, 0)
         }
         statusCard.addView(permStatus)
         content.addView(statusCard, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = UiKit.dp(this@MainActivity, 16f)
+            topMargin = UiKit.dp(this@MainActivity, 15f)
         })
 
         val start = UiKit.primaryButton(this, "启动悬浮窗与识别").apply {
@@ -130,27 +156,59 @@ class MainActivity : Activity() {
             }
         }
         content.addView(start, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this@MainActivity, 52f)
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this@MainActivity, 56f)
         ).apply {
-            topMargin = UiKit.dp(this@MainActivity, 20f)
+            topMargin = UiKit.dp(this@MainActivity, 18f)
         })
 
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val engineBtn = UiKit.secondaryButton(this, "选择识别引擎").apply {
             setOnClickListener { showEnginePicker { refresh() } }
         }
-        content.addView(engineBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this@MainActivity, 46f)
+        actionRow.addView(engineBtn, LinearLayout.LayoutParams(
+            0, UiKit.dp(this@MainActivity, 46f), 1f
         ).apply {
-            topMargin = UiKit.dp(this@MainActivity, 10f)
+            marginEnd = UiKit.dp(this@MainActivity, 5f)
         })
 
         val settings = UiKit.secondaryButton(this, "设置与模型").apply {
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
-        content.addView(settings, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this@MainActivity, 46f)
+        actionRow.addView(settings, LinearLayout.LayoutParams(
+            0, UiKit.dp(this@MainActivity, 46f), 1f
+        ).apply {
+            marginStart = UiKit.dp(this@MainActivity, 5f)
+        })
+        content.addView(actionRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
             topMargin = UiKit.dp(this@MainActivity, 10f)
+        })
+
+        // 使用步骤
+        val tipsCard = UiKit.card(this)
+        tipsCard.addView(TextView(this).apply {
+            text = "使用步骤"
+            setTextColor(Theme.ACCENT_ICE)
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        tipsCard.addView(TextView(this).apply {
+            text = "1. 授权屏幕捕获，启动悬浮窗\n" +
+                "2. 在光遇中点击悬浮球打开控制面板\n" +
+                "3. 按需开启采集、手势注入或一键星盘点火"
+            setTextColor(Theme.TEXT_SECONDARY)
+            textSize = 12.5f
+            setLineSpacing(UiKit.dp(this@MainActivity, 4f).toFloat(), 1f)
+            setPadding(0, UiKit.dp(this@MainActivity, 8f), 0, 0)
+        })
+        content.addView(tipsCard, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = UiKit.dp(this@MainActivity, 15f)
         })
 
         scroll.addView(content)
@@ -159,7 +217,11 @@ class MainActivity : Activity() {
         ))
         setContentView(rootFrame)
 
-        UiKit.animateIn(content, this, 200L)
+        UiKit.animateIn(headerCard, this, 220L, 40L)
+        UiKit.animateIn(statusCard, this, 220L, 100L)
+        UiKit.animateIn(start, this, 220L, 160L)
+        UiKit.animateIn(actionRow, this, 220L, 210L)
+        UiKit.animateIn(tipsCard, this, 220L, 260L)
     }
 
     private fun showEnginePicker(onChosen: () -> Unit) {
@@ -208,11 +270,15 @@ class MainActivity : Activity() {
     private fun refresh() {
         val snap = PermissionChecker.snapshot(this)
         val missing = snap.toItems().filter { it.required && !it.granted }
-        val engineText = "当前引擎：${OverlaySettings.engine.label}"
+        enginePill.text = "引擎 · ${OverlaySettings.engine.label}"
+        statusDot.background = UiKit.roundedBg(
+            if (missing.isEmpty()) Theme.SUCCESS else Theme.WARNING,
+            UiKit.dp(this, 999f).toFloat()
+        )
         permStatus.text = if (missing.isEmpty()) {
-            "$engineText\n权限就绪，可在悬浮窗开关控制采集"
+            "权限就绪\n可在悬浮窗控制采集开关"
         } else {
-            "$engineText\n缺少必要权限: " + missing.joinToString("、") { it.title }
+            "缺少必要权限：" + missing.joinToString("、") { it.title }
         }
         permStatus.setTextColor(if (missing.isEmpty()) Theme.SUCCESS else Theme.WARNING)
     }

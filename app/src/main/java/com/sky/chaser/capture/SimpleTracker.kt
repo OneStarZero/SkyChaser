@@ -5,17 +5,17 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 带速度预测的轻量跟踪器，支持在检测帧之间按 30Hz 预测平滑输出。
+ * 带速度预测的轻量跟踪器，支持在检测帧之间按 60Hz 预测平滑输出。
  */
 class SimpleTracker(
     private val iouThreshold: Float = 0.30f,
     private val maxMissed: Int = 5
 ) {
 
-    private data class Track(
+    private class Track(
         val id: Int,
         var classId: Int,
-        var bbox: RectF,
+        val bbox: RectF,
         var name: String,
         var status: String,
         var confidence: Float,
@@ -26,33 +26,51 @@ class SimpleTracker(
     )
 
     private val lock = Any()
-    private val tracks = mutableListOf<Track>()
+    private val tracks = ArrayList<Track>(16)
     private var nextId = 1
+
+    // 复用匹配标记，避免每次 update 创建 MutableList
+    private var matchedFlags = BooleanArray(64)
 
     fun update(detections: List<DetectedObject>, timestampMs: Long = System.currentTimeMillis()): List<DetectedObject> {
         synchronized(lock) {
-            if (detections.isEmpty()) {
-                tracks.forEach { it.missed++ }
-                tracks.removeAll { it.missed > maxMissed }
+            val n = detections.size
+            if (n == 0) {
+                for (i in tracks.indices) {
+                    tracks[i].missed++
+                }
+                removeDeadTracks()
                 return emptyList()
             }
 
-            val unmatched = detections.toMutableList()
-            val result = mutableListOf<DetectedObject>()
+            if (matchedFlags.size < n) {
+                matchedFlags = BooleanArray(n.coerceAtLeast(matchedFlags.size * 2))
+            }
+            val flags = matchedFlags
+            for (i in 0 until n) flags[i] = false
 
-            tracks.forEach { track ->
-                var bestMatch: DetectedObject? = null
+            val result = ArrayList<DetectedObject>(maxOf(tracks.size, n) + 1)
+
+            for (ti in tracks.indices) {
+                val track = tracks[ti]
+                var bestIdx = -1
                 var bestScore = 0f
-                for (det in unmatched) {
+
+                for (j in 0 until n) {
+                    if (flags[j]) continue
+                    val det = detections[j]
                     if (det.classId != track.classId) continue
                     val score = iou(track.bbox, det.bbox)
                     if (score > bestScore) {
                         bestScore = score
-                        bestMatch = det
+                        bestIdx = j
                     }
                 }
 
-                if (bestMatch != null && bestScore >= iouThreshold) {
+                if (bestIdx >= 0 && bestScore >= iouThreshold) {
+                    val bestMatch = detections[bestIdx]
+                    flags[bestIdx] = true
+
                     val dt = (timestampMs - track.lastTimestamp).coerceIn(1L, 200L).toFloat()
                     val oldCx = track.bbox.centerX()
                     val oldCy = track.bbox.centerY()
@@ -61,14 +79,13 @@ class SimpleTracker(
 
                     track.vx = ((newCx - oldCx) / dt).coerceIn(-0.004f, 0.004f)
                     track.vy = ((newCy - oldCy) / dt).coerceIn(-0.004f, 0.004f)
-                    track.bbox = RectF(bestMatch.bbox)
+                    track.bbox.set(bestMatch.bbox)
                     track.classId = bestMatch.classId
                     track.name = bestMatch.name
                     track.status = bestMatch.status
                     track.confidence = bestMatch.confidence
                     track.missed = 0
                     track.lastTimestamp = timestampMs
-                    unmatched.remove(bestMatch)
 
                     result.add(
                         DetectedObject(
@@ -87,9 +104,11 @@ class SimpleTracker(
                 }
             }
 
-            tracks.removeAll { it.missed > maxMissed }
+            removeDeadTracks()
 
-            unmatched.forEach { det ->
+            for (j in 0 until n) {
+                if (flags[j]) continue
+                val det = detections[j]
                 val id = nextId++
                 tracks.add(
                     Track(
@@ -103,7 +122,18 @@ class SimpleTracker(
                         lastTimestamp = timestampMs
                     )
                 )
-                result.add(det.copy(id = id))
+                result.add(
+                    DetectedObject(
+                        id = id,
+                        classId = det.classId,
+                        name = det.name,
+                        status = det.status,
+                        confidence = det.confidence,
+                        bbox = RectF(det.bbox),
+                        centerX = det.centerX,
+                        centerY = det.centerY
+                    )
+                )
             }
 
             return result
@@ -111,13 +141,14 @@ class SimpleTracker(
     }
 
     /**
-     * 在两次检测之间以固定时间戳预测位置，用于维持 30FPS 平滑追踪。
+     * 在两次检测之间按 Choreographer 节拍预测位置，用于 60FPS 平滑追踪。
      */
     fun predict(timestampMs: Long = System.currentTimeMillis()): List<DetectedObject> {
         synchronized(lock) {
             if (tracks.isEmpty()) return emptyList()
             val out = ArrayList<DetectedObject>(tracks.size)
-            for (track in tracks) {
+            for (i in tracks.indices) {
+                val track = tracks[i]
                 if (track.missed > maxMissed) continue
                 val dt = (timestampMs - track.lastTimestamp).coerceIn(0L, 120L).toFloat()
                 val dx = track.vx * dt
@@ -144,6 +175,21 @@ class SimpleTracker(
     fun clear() {
         synchronized(lock) {
             tracks.clear()
+            nextId = 1
+        }
+    }
+
+    private fun removeDeadTracks() {
+        var write = 0
+        for (read in tracks.indices) {
+            val t = tracks[read]
+            if (t.missed <= maxMissed) {
+                if (write != read) tracks[write] = t
+                write++
+            }
+        }
+        while (tracks.size > write) {
+            tracks.removeAt(tracks.size - 1)
         }
     }
 

@@ -16,6 +16,7 @@ class NcnnDetector(private val context: Context) {
     }
 
     private var classNames: Array<String> = emptyArray()
+    private var classCount: Int = 0
     private var handle: Long = 0L
     private var initialized = false
 
@@ -23,6 +24,7 @@ class NcnnDetector(private val context: Context) {
         try {
             ClassConfig.load(context)
             classNames = ClassConfig.getDisplayNames()
+            classCount = ClassConfig.size()
         } catch (t: Throwable) {
             AppLogger.e(TAG, "ClassConfig load failed: ${t.message}")
         }
@@ -51,7 +53,7 @@ class NcnnDetector(private val context: Context) {
             val h = NcnnBridge.nativeInit(
                 param.absolutePath,
                 bin.absolutePath,
-                ClassConfig.size(),
+                classCount,
                 INPUT_SIZE
             )
             if (h == 0L) {
@@ -59,7 +61,7 @@ class NcnnDetector(private val context: Context) {
                 false
             } else {
                 handle = h
-                AppLogger.i(TAG, "NCNN ready, classes=${ClassConfig.size()}")
+                AppLogger.i(TAG, "NCNN ready, classes=$classCount")
                 true
             }
         } catch (t: Throwable) {
@@ -68,19 +70,25 @@ class NcnnDetector(private val context: Context) {
         }
     }
 
+    /**
+     * 资产可能是压缩的，input.available() 不可靠；统一流式复制到临时文件后比较长度。
+     */
     private fun syncAsset(name: String): File? {
         return try {
             val dest = File(context.filesDir, name)
+            val tmp = File(context.filesDir, "$name.tmp")
             context.assets.open(name).use { input ->
-                val srcLen = input.available().toLong()
-                if (!dest.exists() || dest.length() != srcLen) {
-                    val tmp = File(context.filesDir, "$name.tmp")
-                    tmp.outputStream().use { out -> input.copyTo(out, 64 * 1024) }
-                    if (dest.exists()) dest.delete()
-                    if (!tmp.renameTo(dest)) {
-                        tmp.copyTo(dest, overwrite = true)
-                        tmp.delete()
-                    }
+                tmp.outputStream().use { out ->
+                    input.copyTo(out, 64 * 1024)
+                }
+            }
+            if (dest.exists() && dest.length() == tmp.length()) {
+                tmp.delete()
+            } else {
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
                 }
             }
             dest
@@ -94,61 +102,69 @@ class NcnnDetector(private val context: Context) {
     fun detect(bitmap: Bitmap, frameIndex: Long): List<DetectedObject> {
         if (!initialized || handle == 0L) return emptyList()
 
-        val src = if (bitmap.config == Bitmap.Config.ARGB_8888) {
+        val copied = bitmap.config != Bitmap.Config.ARGB_8888
+        val src = if (!copied) {
             bitmap
         } else {
             bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return emptyList()
         }
 
-        val raw: FloatArray? = try {
-            NcnnBridge.nativeDetect(
-                handle,
-                src,
-                OverlaySettings.confidence,
-                OverlaySettings.iou
-            )
-        } catch (t: Throwable) {
-            AppLogger.e(TAG, "detect error: ${t.message}")
-            null
-        }
-        if (raw == null || raw.size < 6) return emptyList()
-
-        val w = src.width.toFloat()
-        val h = src.height.toFloat()
-        val out = mutableListOf<DetectedObject>()
-        var id = 1
-        var i = 0
-
-        while (i + 5 < raw.size) {
-            val cls = raw[i].toInt()
-            val score = raw[i + 1]
-            val x1 = (raw[i + 2] / w).coerceIn(0f, 1f)
-            val y1 = (raw[i + 3] / h).coerceIn(0f, 1f)
-            val x2 = (raw[i + 4] / w).coerceIn(0f, 1f)
-            val y2 = (raw[i + 5] / h).coerceIn(0f, 1f)
-            i += 6
-
-            if (cls < 0 || cls >= ClassConfig.size()) continue
-            if (x2 <= x1 || y2 <= y1) continue
-
-            val rect = RectF(x1, y1, x2, y2)
-            val displayName = classNames.getOrElse(cls) { "未知" }
-
-            out.add(
-                DetectedObject(
-                    id = id++,
-                    classId = cls,
-                    name = displayName,
-                    status = computeStatus(cls, rect, src),
-                    confidence = score,
-                    bbox = rect,
-                    centerX = rect.centerX(),
-                    centerY = rect.centerY()
+        try {
+            val raw: FloatArray? = try {
+                NcnnBridge.nativeDetect(
+                    handle,
+                    src,
+                    OverlaySettings.confidence,
+                    OverlaySettings.iou
                 )
-            )
-        }
+            } catch (t: Throwable) {
+                AppLogger.e(TAG, "detect error: ${t.message}")
+                null
+            }
+            if (raw == null || raw.size < 6) return emptyList()
 
-        return out.take(OverlaySettings.maxObjects)
+            val w = src.width.toFloat()
+            val h = src.height.toFloat()
+            val maxObjects = OverlaySettings.maxObjects
+            val out = ArrayList<DetectedObject>(maxObjects)
+            var id = 1
+            var i = 0
+
+            while (i + 5 < raw.size && out.size < maxObjects) {
+                val cls = raw[i].toInt()
+                val score = raw[i + 1]
+                val x1 = (raw[i + 2] / w).coerceIn(0f, 1f)
+                val y1 = (raw[i + 3] / h).coerceIn(0f, 1f)
+                val x2 = (raw[i + 4] / w).coerceIn(0f, 1f)
+                val y2 = (raw[i + 5] / h).coerceIn(0f, 1f)
+                i += 6
+
+                if (cls < 0 || cls >= classCount) continue
+                if (x2 <= x1 || y2 <= y1) continue
+
+                val rect = RectF(x1, y1, x2, y2)
+                val displayName = classNames.getOrElse(cls) { "未知" }
+
+                out.add(
+                    DetectedObject(
+                        id = id++,
+                        classId = cls,
+                        name = displayName,
+                        status = computeStatus(cls, rect, src),
+                        confidence = score,
+                        bbox = rect,
+                        centerX = rect.centerX(),
+                        centerY = rect.centerY()
+                    )
+                )
+            }
+
+            return out
+        } finally {
+            if (copied) {
+                runCatching { src.recycle() }
+            }
+        }
     }
 
     private fun computeStatus(cls: Int, rect: RectF, bitmap: Bitmap): String {

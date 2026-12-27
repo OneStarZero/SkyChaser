@@ -43,6 +43,16 @@ class ScreenCaptureManager(
     private val paused = AtomicBoolean(false)
     private val stopped = AtomicBoolean(false)
     private val frameIndex = AtomicLong(0)
+    private val capturedFrames = AtomicLong(0)
+
+    /**
+     * true 时只在本类收到 requestFrame() 后才把 Image 转成 Bitmap 并回调 onFrame，
+     * 避免检测线程忙时每帧都做一次像素拷贝。默认 false，兼容旧 Service。
+     */
+    @Volatile
+    var demandDriven: Boolean = false
+
+    private val wantFrame = AtomicBoolean(true)
 
     @Volatile private var captureWidth = 0
     @Volatile private var captureHeight = 0
@@ -52,6 +62,8 @@ class ScreenCaptureManager(
     private var paddedBitmap: Bitmap? = null
     private val bitmapPoolLock = Any()
     private val bitmapPool = ArrayDeque<Bitmap>(4)
+    private var allocatedCount = 0
+    private val maxBitmapPool = 3
     private val cropRect = Rect()
     private var scaleUpdateRunnable: Runnable? = null
 
@@ -59,14 +71,16 @@ class ScreenCaptureManager(
     var isRunning: Boolean = false
         private set
 
+    /** 采集回调计数（包含未转 Bitmap 的帧），用于显示采集 FPS。 */
+    val capturedFrameCount: Long
+        get() = capturedFrames.get()
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             Log.w(TAG, "MediaProjection onStop")
             if (stopped.get()) return
-            runCatching {
-                stop()
-                onInterrupted("屏幕捕获被系统中断，请重新开启采集")
-            }
+            runCatching { stop() }
+            runCatching { onInterrupted("屏幕捕获被系统中断，请重新开启采集") }
         }
     }
 
@@ -85,6 +99,7 @@ class ScreenCaptureManager(
                 return false
             }
             isRunning = true
+            wantFrame.set(true)
             true
         } catch (t: Throwable) {
             Log.e(TAG, "start failed", t)
@@ -104,7 +119,7 @@ class ScreenCaptureManager(
             captureWidth,
             captureHeight,
             PixelFormat.RGBA_8888,
-            2
+            3
         )
         imageReader = reader
 
@@ -114,15 +129,28 @@ class ScreenCaptureManager(
                 r.acquireLatestImage()
             } catch (t: Throwable) {
                 null
-            }
-            if (img != null) {
-                try {
-                    handleImage(img)
-                } catch (t: Throwable) {
-                    Log.e(TAG, "handleImage error", t)
-                } finally {
-                    try { img.close() } catch (_: Throwable) {}
+            } ?: return@setOnImageAvailableListener
+
+            capturedFrames.incrementAndGet()
+            try {
+                val shouldConvert = if (demandDriven) {
+                    wantFrame.compareAndSet(true, false)
+                } else {
+                    true
                 }
+                if (shouldConvert) {
+                    val delivered = handleImage(img)
+                    if (!delivered && demandDriven && !paused.get() && !stopped.get()) {
+                        wantFrame.set(true)
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "handleImage error", t)
+                if (demandDriven && !paused.get() && !stopped.get()) {
+                    wantFrame.set(true)
+                }
+            } finally {
+                try { img.close() } catch (_: Throwable) {}
             }
         }, handler)
 
@@ -142,7 +170,14 @@ class ScreenCaptureManager(
             return false
         }
         virtualDisplay = vd
+        wantFrame.set(true)
         return true
+    }
+
+    /** 服务在检测线程空闲后调用，请求下一帧；demandDriven=false 时无副作用。 */
+    fun requestFrame() {
+        if (stopped.get() || paused.get() || !isRunning) return
+        wantFrame.set(true)
     }
 
     fun requestScaleUpdate(scale: Float) {
@@ -179,6 +214,7 @@ class ScreenCaptureManager(
             while (bitmapPool.isNotEmpty()) {
                 runCatching { bitmapPool.removeFirst().recycle() }
             }
+            allocatedCount = 0
         }
         runCatching { paddedBitmap?.recycle() }
         paddedBitmap = null
@@ -189,12 +225,18 @@ class ScreenCaptureManager(
         }
     }
 
-    private fun handleImage(image: Image) {
-        if (paused.get() || stopped.get()) return
+    private fun handleImage(image: Image): Boolean {
+        if (paused.get() || stopped.get()) return false
 
         val now = System.currentTimeMillis()
-        val bmp = imageToBitmap(image) ?: return
-        onFrame(CaptureFrame(bmp, now, frameIndex.incrementAndGet(), bmp.width, bmp.height))
+        val bmp = imageToBitmap(image) ?: return false
+        try {
+            onFrame(CaptureFrame(bmp, now, frameIndex.incrementAndGet(), bmp.width, bmp.height))
+        } catch (t: Throwable) {
+            releaseFrameBitmap(bmp)
+            throw t
+        }
+        return true
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -208,28 +250,33 @@ class ScreenCaptureManager(
         val paddedWidth = image.width + rowPadding / ps
         if (paddedWidth <= 0 || image.height <= 0) return null
 
-        val out = acquireBitmap(image.width, image.height)
-
-        if (paddedWidth == image.width) {
-            buffer.rewind()
-            out.copyPixelsFromBuffer(buffer)
-        } else {
-            var padded = paddedBitmap
-            if (padded == null || padded.width != paddedWidth || padded.height != image.height) {
-                runCatching { padded?.recycle() }
-                padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
-                paddedBitmap = padded
+        val out = acquireBitmap(image.width, image.height) ?: return null
+        try {
+            if (paddedWidth == image.width) {
+                buffer.rewind()
+                out.copyPixelsFromBuffer(buffer)
+            } else {
+                var padded = paddedBitmap
+                if (padded == null || padded.width != paddedWidth || padded.height != image.height) {
+                    runCatching { padded?.recycle() }
+                    padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+                    paddedBitmap = padded
+                }
+                buffer.rewind()
+                padded!!.copyPixelsFromBuffer(buffer)
+                cropRect.set(0, 0, image.width, image.height)
+                val canvas = Canvas(out)
+                canvas.drawBitmap(padded, cropRect, cropRect, null)
             }
-            buffer.rewind()
-            padded!!.copyPixelsFromBuffer(buffer)
-            cropRect.set(0, 0, image.width, image.height)
-            val canvas = Canvas(out)
-            canvas.drawBitmap(padded, cropRect, cropRect, null)
+            return out
+        } catch (t: Throwable) {
+            releaseFrameBitmap(out)
+            Log.e(TAG, "imageToBitmap error", t)
+            return null
         }
-        return out
     }
 
-    private fun acquireBitmap(w: Int, h: Int): Bitmap {
+    private fun acquireBitmap(w: Int, h: Int): Bitmap? {
         synchronized(bitmapPoolLock) {
             while (bitmapPool.isNotEmpty()) {
                 val b = bitmapPool.removeFirst()
@@ -237,10 +284,19 @@ class ScreenCaptureManager(
                     return b
                 } else {
                     runCatching { b.recycle() }
+                    allocatedCount = (allocatedCount - 1).coerceAtLeast(0)
                 }
             }
+            if (allocatedCount >= maxBitmapPool) return null
+            return try {
+                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                allocatedCount++
+                b
+            } catch (t: Throwable) {
+                Log.e(TAG, "createBitmap failed", t)
+                null
+            }
         }
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     }
 
     fun releaseFrameBitmap(bitmap: Bitmap) {
@@ -250,10 +306,15 @@ class ScreenCaptureManager(
             return
         }
         synchronized(bitmapPoolLock) {
-            if (bitmapPool.size < 4 && bitmap.width == captureWidth && bitmap.height == captureHeight) {
+            if (bitmap.width == captureWidth && bitmap.height == captureHeight &&
+                bitmapPool.size < maxBitmapPool
+            ) {
                 bitmapPool.addLast(bitmap)
             } else {
                 runCatching { bitmap.recycle() }
+                if (bitmap.width == captureWidth && bitmap.height == captureHeight) {
+                    allocatedCount = (allocatedCount - 1).coerceAtLeast(0)
+                }
             }
         }
     }
@@ -282,12 +343,14 @@ class ScreenCaptureManager(
 
     fun resume() {
         paused.set(false)
+        wantFrame.set(true)
     }
 
     fun stop() {
         if (!stopped.compareAndSet(false, true)) return
         isRunning = false
         paused.set(true)
+        wantFrame.set(false)
 
         if (Looper.myLooper() == thread.looper) {
             stopInternal()
@@ -330,6 +393,7 @@ class ScreenCaptureManager(
             while (bitmapPool.isNotEmpty()) {
                 runCatching { bitmapPool.removeFirst().recycle() }
             }
+            allocatedCount = 0
         }
         runCatching { paddedBitmap?.recycle() }
         paddedBitmap = null

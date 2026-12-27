@@ -39,6 +39,7 @@ class FloatMenuView(private val context: Context) {
     private var captureBtn: TextView? = null
     private var starBtn: TextView? = null
     private var lp: WindowManager.LayoutParams? = null
+    private var keepScreenOn = false
 
     private var classNames: Array<String> = emptyArray()
     private var baseX = 16
@@ -58,15 +59,15 @@ class FloatMenuView(private val context: Context) {
         baseX = UiKit.dp(context, 14f)
         baseY = UiKit.dp(context, 86f)
 
-        val panelWidth = min((dm.widthPixels * 0.58f).toInt(), UiKit.dp(context, 210f))
-        val settingsWidth = min((dm.widthPixels * 0.76f).toInt(), UiKit.dp(context, 280f))
-        val maxScrollHeight = min((dm.heightPixels * 0.52f).toInt(), UiKit.dp(context, 340f))
+        val panelWidth = min((dm.widthPixels * 0.62f).toInt(), UiKit.dp(context, 228f))
+        val settingsWidth = min((dm.widthPixels * 0.80f).toInt(), UiKit.dp(context, 300f))
+        val maxScrollHeight = min((dm.heightPixels * 0.56f).toInt(), UiKit.dp(context, 380f))
 
         val container = FrameLayout(context).apply {
             setBackgroundColor(0x00000000)
         }
 
-        val ballSize = UiKit.dp(context, 48f)
+        val ballSize = UiKit.dp(context, 52f)
         val ballView = IconView(context, IconView.Kind.FURRY_BITMAP, Theme.ACCENT_ICE).apply {
             layoutParams = FrameLayout.LayoutParams(ballSize, ballSize)
         }
@@ -74,11 +75,12 @@ class FloatMenuView(private val context: Context) {
 
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 7f), UiKit.dp(context, 10f), UiKit.dp(context, 9f))
-            background = UiKit.roundedBg(
+            setPadding(UiKit.dp(context, 12f), UiKit.dp(context, 9f), UiKit.dp(context, 12f), UiKit.dp(context, 11f))
+            background = UiKit.gradientBg(
+                Theme.BG_ELEVATED,
                 Theme.BG_SURFACE,
-                UiKit.dp(context, Theme.R12).toFloat(),
-                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, Theme.R16).toFloat(),
+                UiKit.withAlpha(Theme.ACCENT_ICE, 0.22f),
                 UiKit.dp(context, 1f)
             )
             layoutParams = FrameLayout.LayoutParams(panelWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -92,16 +94,16 @@ class FloatMenuView(private val context: Context) {
         val mainTitle = TextView(context).apply {
             text = "SkyChaser"
             setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val closeMain = TextView(context).apply {
             text = "×"
             setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 26f), UiKit.dp(context, 26f))
+            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 28f), UiKit.dp(context, 28f))
             setOnClickListener {
                 UiKit.animateOutAndHide(panel, context, 150L) {
                     settingsPanel?.visibility = View.GONE
@@ -111,18 +113,33 @@ class FloatMenuView(private val context: Context) {
             }
         }
         mainHeader.addView(mainTitle)
+        mainHeader.addView(UiKit.pill(context, "60FPS", Theme.SUCCESS), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginEnd = UiKit.dp(context, 4f)
+        })
         mainHeader.addView(closeMain)
         panel.addView(mainHeader)
 
         status = TextView(context).apply {
             text = if (OverlaySettings.drawMaster) "采集: 待启动" else "采集: 已关闭"
             setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setPadding(0, UiKit.dp(context, 2f), 0, 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(UiKit.dp(context, 8f), UiKit.dp(context, 4f), UiKit.dp(context, 8f), UiKit.dp(context, 4f))
+            background = UiKit.roundedBg(
+                UiKit.withAlpha(Theme.TEXT_MUTED, 0.14f),
+                UiKit.dp(context, Theme.R999).toFloat(),
+                UiKit.withAlpha(Theme.TEXT_MUTED, 0.28f),
+                UiKit.dp(context, 1f)
+            )
         }
-        panel.addView(status)
+        panel.addView(status, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = UiKit.dp(context, 4f)
+        })
 
-        // 手势注入总开关放到主面板，和采集按钮同一页
+        // 手势注入总开关
         panel.addView(UiKit.buildToggleRow(
             context = context,
             title = "手势注入",
@@ -144,7 +161,7 @@ class FloatMenuView(private val context: Context) {
         ))
 
         captureBtn = UiKit.primaryButton(context, if (OverlaySettings.drawMaster) "关闭采集" else "开启采集").apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setOnClickListener {
                 val next = !OverlaySettings.drawMaster
                 OverlaySettings.drawMaster = next
@@ -156,17 +173,17 @@ class FloatMenuView(private val context: Context) {
             }
         }
         panel.addView(captureBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 35f)
         ).apply {
-            topMargin = UiKit.dp(context, 6f)
+            topMargin = UiKit.dp(context, 7f)
         })
 
         starBtn = UiKit.secondaryButton(context, "一键星盘点火").apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setOnClickListener { toggleStarChart() }
         }
         panel.addView(starBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 34f)
         ).apply {
             topMargin = UiKit.dp(context, 6f)
         })
@@ -176,27 +193,31 @@ class FloatMenuView(private val context: Context) {
             setTextColor(Theme.ACCENT_ICE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
-            background = UiKit.roundedBg(
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = UiKit.gradientBg(
                 Theme.BG_ELEVATED,
-                UiKit.dp(context, Theme.R8).toFloat(),
-                Theme.SECONDARY_DEEP,
+                Theme.BG_SURFACE,
+                UiKit.dp(context, Theme.R12).toFloat(),
+                UiKit.withAlpha(Theme.ACCENT_ICE, 0.28f),
                 UiKit.dp(context, 1f)
             )
             setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 6f))
             setOnClickListener { showSettings(true) }
+            UiKit.pressScale(this)
         }
         panel.addView(openSettingsBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 30f)
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
         ).apply {
             topMargin = UiKit.dp(context, 6f)
         })
         mainPanel = panel
 
         val settingsRoot = FrameLayout(context).apply {
-            background = UiKit.roundedBg(
+            background = UiKit.gradientBg(
+                Theme.BG_ELEVATED,
                 Theme.BG_SURFACE,
-                UiKit.dp(context, Theme.R12).toFloat(),
-                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, Theme.R16).toFloat(),
+                UiKit.withAlpha(Theme.ACCENT_ICE, 0.22f),
                 UiKit.dp(context, 1f)
             )
             layoutParams = FrameLayout.LayoutParams(settingsWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -205,7 +226,7 @@ class FloatMenuView(private val context: Context) {
 
         val settingsCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 10f), UiKit.dp(context, 7f), UiKit.dp(context, 10f), UiKit.dp(context, 8f))
+            setPadding(UiKit.dp(context, 12f), UiKit.dp(context, 9f), UiKit.dp(context, 12f), UiKit.dp(context, 9f))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
             )
@@ -217,15 +238,16 @@ class FloatMenuView(private val context: Context) {
         }
         val backBtn = TextView(context).apply {
             text = "‹ 主面板"
-            setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Theme.ACCENT_ICE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(0, UiKit.dp(context, 4f), UiKit.dp(context, 6f), UiKit.dp(context, 4f))
             setOnClickListener { showSettings(false) }
+            UiKit.pressScale(this)
         }
         val sTitle = TextView(context).apply {
             text = "设置"
             setTextColor(Theme.TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -233,9 +255,9 @@ class FloatMenuView(private val context: Context) {
         val closeSettings = TextView(context).apply {
             text = "×"
             setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 26f), UiKit.dp(context, 26f))
+            layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, 28f), UiKit.dp(context, 28f))
             setOnClickListener {
                 UiKit.animateOutAndHide(settingsRoot, context, 150L) {
                     panel.visibility = View.GONE
@@ -251,7 +273,7 @@ class FloatMenuView(private val context: Context) {
 
         val inner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(UiKit.dp(context, 2f), UiKit.dp(context, 2f), UiKit.dp(context, 2f), UiKit.dp(context, 4f))
+            setPadding(UiKit.dp(context, 2f), UiKit.dp(context, 4f), UiKit.dp(context, 2f), UiKit.dp(context, 4f))
         }
         buildSettingsContent(inner)
         settingsInner = inner
@@ -290,6 +312,7 @@ class FloatMenuView(private val context: Context) {
             x = baseX
             y = baseY
             alpha = OverlaySettings.panelAlpha.coerceIn(0.75f, 1.0f)
+            if (keepScreenOn) flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         }
         lp = params
         root = container
@@ -312,6 +335,15 @@ class FloatMenuView(private val context: Context) {
         updateStarButton()
     }
 
+    fun setKeepScreenOn(on: Boolean) {
+        if (keepScreenOn == on) return
+        keepScreenOn = on
+        val p = lp ?: return
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        p.flags = if (on) p.flags or flag else p.flags and flag.inv()
+        root?.let { runCatching { wm.updateViewLayout(it, p) } }
+    }
+
     private fun toggleStarChart() {
         if (StarChartAutoLight.isRunning()) {
             StarChartAutoLight.stop()
@@ -322,11 +354,11 @@ class FloatMenuView(private val context: Context) {
             UiKit.showMessageDialog(context, "无法执行", "请先到系统设置中开启 SkyChaser 无障碍服务。")
             return
         }
-                UiKit.showConfirmDialog(
+        UiKit.showConfirmDialog(
             context,
             "一键星盘点火",
             "请先在光遇星盘中开启「列表模式」，并手动切到第一页，然后点击“从第一页开始”。\n" +
-                "程序会依次点击当前页列表中的点火位置，再自动向上滑动翻到下一页。",
+                "程序会依次点击当前页列表中的点火位置，再自动向左滑动翻到下一页。",
             "从第一页开始"
         ) {
             val ok = StarChartAutoLight.start(context) {
@@ -338,7 +370,6 @@ class FloatMenuView(private val context: Context) {
                 updateStarButton()
             }
         }
-
     }
 
     private fun updateStarButton() {
@@ -436,7 +467,7 @@ class FloatMenuView(private val context: Context) {
         val scroll = settingsScroll ?: return
         val inner = settingsInner ?: return
         val dm = context.resources.displayMetrics
-        val maxH = min((dm.heightPixels * 0.52f).toInt(), UiKit.dp(context, 340f))
+        val maxH = min((dm.heightPixels * 0.56f).toInt(), UiKit.dp(context, 380f))
 
         inner.post {
             val measured = inner.measuredHeight
@@ -454,11 +485,20 @@ class FloatMenuView(private val context: Context) {
         }
     }
 
+    private fun sectionLabel(inner: LinearLayout, text: String) {
+        inner.addView(TextView(context).apply {
+            this.text = text
+            setTextColor(Theme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, UiKit.dp(context, 9f), 0, UiKit.dp(context, 2f))
+        })
+    }
+
     private fun buildEngineRow(): View {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 6f))
+            setPadding(0, UiKit.dp(context, 4f), 0, UiKit.dp(context, 6f))
         }
         val title = TextView(context).apply {
             text = "识别引擎：${OverlaySettings.engine.label}"
@@ -470,17 +510,20 @@ class FloatMenuView(private val context: Context) {
             text = "切换"
             setTextColor(Theme.ACCENT_ICE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setPadding(
-                UiKit.dp(context, 10f), UiKit.dp(context, 5f),
-                UiKit.dp(context, 10f), UiKit.dp(context, 5f)
+                UiKit.dp(context, 12f), UiKit.dp(context, 6f),
+                UiKit.dp(context, 12f), UiKit.dp(context, 6f)
             )
-            background = UiKit.roundedBg(
+            background = UiKit.gradientBg(
                 Theme.BG_ELEVATED,
-                UiKit.dp(context, Theme.R8).toFloat(),
-                Theme.SECONDARY_DEEP,
+                Theme.BG_SURFACE,
+                UiKit.dp(context, Theme.R10).toFloat(),
+                UiKit.withAlpha(Theme.ACCENT_ICE, 0.35f),
                 UiKit.dp(context, 1f)
             )
             setOnClickListener { showEnginePicker(title) }
+            UiKit.pressScale(this)
         }
         row.addView(title)
         row.addView(btn)
@@ -504,12 +547,7 @@ class FloatMenuView(private val context: Context) {
     private fun buildSettingsContent(inner: LinearLayout) {
         inner.addView(buildEngineRow())
 
-        inner.addView(TextView(context).apply {
-            text = "自动动作（主面板开启手势注入后生效）"
-            setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 2f))
-        })
+        sectionLabel(inner, "自动动作（主面板开启手势注入后生效）")
 
         inner.addView(UiKit.buildToggleRow(
             context = context,
@@ -590,6 +628,8 @@ class FloatMenuView(private val context: Context) {
             }
         })
 
+        sectionLabel(inner, "显示")
+
         inner.addView(UiKit.buildToggleRow(
             context = context,
             title = "绘制边界框",
@@ -637,6 +677,8 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
+
+        sectionLabel(inner, "采集与识别")
 
         inner.addView(UiKit.buildSliderRow(
             context = context,
@@ -733,12 +775,7 @@ class FloatMenuView(private val context: Context) {
             }
         ))
 
-        inner.addView(TextView(context).apply {
-            text = "类别显示"
-            setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 2f))
-        })
+        sectionLabel(inner, "类别显示")
 
         classNames.forEachIndexed { idx, name ->
             inner.addView(UiKit.buildToggleRow(
@@ -765,28 +802,38 @@ class FloatMenuView(private val context: Context) {
         if (show) {
             UiKit.animateOutAndHide(p, context, 140L) {
                 s.visibility = View.VISIBLE
-                UiKit.animateIn(s, context, 180L)
+                UiKit.animateIn(s, context, 190L)
                 measureSettingsScroll()
                 constrainWindow(s)
             }
         } else {
             UiKit.animateOutAndHide(s, context, 140L) {
                 p.visibility = View.VISIBLE
-                UiKit.animateIn(p, context, 180L)
+                UiKit.animateIn(p, context, 190L)
                 constrainWindow(p)
             }
         }
     }
 
     fun updateCaptureState(active: Boolean, text: String? = null) {
-        status?.text = text ?: if (active) "采集: 运行中" else "采集: 已关闭"
+        val msg = text ?: if (active) "采集: 运行中" else "采集: 已关闭"
+        status?.text = msg
+        val color = if (active) Theme.SUCCESS else Theme.TEXT_MUTED
         status?.setTextColor(if (active) Theme.SUCCESS else Theme.TEXT_SECONDARY)
+        status?.background = UiKit.roundedBg(
+            UiKit.withAlpha(color, 0.14f),
+            UiKit.dp(context, Theme.R999).toFloat(),
+            UiKit.withAlpha(color, 0.34f),
+            UiKit.dp(context, 1f)
+        )
         captureBtn?.text = if (active) "关闭采集" else "开启采集"
+        setKeepScreenOn(active)
     }
 
     fun detach() {
         AppLogger.i("FloatMenuView", "detach 悬浮窗")
         StarChartAutoLight.stop()
+        root?.animate()?.cancel()
         root?.let { runCatching { wm.removeView(it) } }
         root = null
         ball = null
@@ -796,5 +843,7 @@ class FloatMenuView(private val context: Context) {
         settingsInner = null
         captureBtn = null
         starBtn = null
+        status = null
+        lp = null
     }
 }

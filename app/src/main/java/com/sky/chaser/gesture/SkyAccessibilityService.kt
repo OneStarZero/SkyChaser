@@ -9,6 +9,9 @@ import com.sky.chaser.core.AppLogger
 
 class SkyAccessibilityService : AccessibilityService() {
 
+    private val pathLock = Any()
+    private val scratchPath = Path()
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -34,12 +37,26 @@ class SkyAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun dispatchPath(path: Path, durationMs: Long): Boolean {
+    private fun dispatchLine(
+        x1: Float, y1: Float,
+        x2: Float, y2: Float,
+        durationMs: Long
+    ): Boolean {
         val duration = durationMs.coerceIn(1L, 15000L)
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
-            .build()
+        return synchronized(pathLock) {
+            val path = scratchPath
+            path.reset()
+            path.moveTo(x1, y1)
+            path.lineTo(x2, y2)
+            dispatchPath(path, duration)
+        }
+    }
+
+    private fun dispatchPath(path: Path, durationMs: Long): Boolean {
         return runCatching {
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+                .build()
             dispatchGesture(gesture, null, null)
         }.onFailure {
             AppLogger.e(TAG, "dispatchGesture failed: ${it.message}")
@@ -56,20 +73,12 @@ class SkyAccessibilityService : AccessibilityService() {
 
         fun tap(x: Float, y: Float, durationMs: Long = 36L): Boolean {
             val svc = instance ?: return false
-            val path = Path().apply {
-                moveTo(x, y)
-                lineTo(x + 0.1f, y)
-            }
-            return svc.dispatchPath(path, durationMs)
+            return svc.dispatchLine(x, y, x + 0.1f, y, durationMs)
         }
 
         fun longPress(x: Float, y: Float, durationMs: Long = 650L): Boolean {
             val svc = instance ?: return false
-            val path = Path().apply {
-                moveTo(x, y)
-                lineTo(x + 0.1f, y)
-            }
-            return svc.dispatchPath(path, durationMs)
+            return svc.dispatchLine(x, y, x + 0.1f, y, durationMs)
         }
 
         fun swipe(
@@ -78,11 +87,7 @@ class SkyAccessibilityService : AccessibilityService() {
             durationMs: Long = 260L
         ): Boolean {
             val svc = instance ?: return false
-            val path = Path().apply {
-                moveTo(x1, y1)
-                lineTo(x2, y2)
-            }
-            return svc.dispatchPath(path, durationMs)
+            return svc.dispatchLine(x1, y1, x2, y2, durationMs)
         }
 
         fun back(): Boolean {

@@ -39,15 +39,26 @@ class IconView(
         style = Paint.Style.FILL
     }
 
+    private val path1 = Path()
+    private val path2 = Path()
+    private val path3 = Path()
+    private val rect = RectF()
+
     private var furryDrawable: Drawable? = null
 
     init {
-        UiKit.pressScale(this)
         if (kind == Kind.FURRY_BITMAP) {
             furryDrawable = runCatching {
                 context.getDrawable(R.drawable.ic_floating_ball)
             }.getOrNull()
+        } else {
+            UiKit.pressScale(this)
         }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        furryDrawable?.setBounds(0, 0, w, h)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -62,7 +73,9 @@ class IconView(
         if (kind == Kind.FURRY_BITMAP) {
             val d = furryDrawable
             if (d != null) {
-                d.setBounds(0, 0, width, height)
+                if (d.bounds.width() != width || d.bounds.height() != height) {
+                    d.setBounds(0, 0, width, height)
+                }
                 d.draw(canvas)
             } else {
                 drawFurryHead(canvas, cx, cy, r)
@@ -75,7 +88,8 @@ class IconView(
             Kind.PAW -> drawPaw(canvas, cx, cy, r)
             Kind.EARS -> drawEars(canvas, cx, cy, r)
             Kind.TAIL -> {
-                val p = Path()
+                val p = path1
+                p.reset()
                 p.moveTo(cx - r * 0.85f, cy + r * 0.55f)
                 p.cubicTo(cx - r * 0.35f, cy - r * 0.75f, cx + r * 0.45f, cy + r * 0.90f, cx + r * 0.90f, cy - r * 0.35f)
                 canvas.drawPath(p, stroke)
@@ -84,9 +98,8 @@ class IconView(
             Kind.GEAR -> {
                 canvas.drawCircle(cx, cy, r * 0.45f, stroke)
                 for (i in 0 until 8) {
-                    val a = Math.toRadians(i * 45.0)
-                    val cos = kotlin.math.cos(a).toFloat()
-                    val sin = kotlin.math.sin(a).toFloat()
+                    val cos = GEAR_COS[i]
+                    val sin = GEAR_SIN[i]
                     canvas.drawLine(
                         cx + r * 0.65f * cos, cy + r * 0.65f * sin,
                         cx + r * 1.12f * cos, cy + r * 1.12f * sin,
@@ -95,7 +108,8 @@ class IconView(
                 }
             }
             Kind.PLAY -> {
-                val p = Path()
+                val p = path1
+                p.reset()
                 p.moveTo(cx - r * 0.45f, cy - r * 0.75f)
                 p.lineTo(cx + r * 0.80f, cy)
                 p.lineTo(cx - r * 0.45f, cy + r * 0.75f)
@@ -103,8 +117,9 @@ class IconView(
                 canvas.drawPath(p, fill)
             }
             Kind.PAUSE -> {
-                canvas.drawRoundRect(RectF(cx - r * 0.55f, cy - r * 0.75f, cx - r * 0.15f, cy + r * 0.75f), r * 0.1f, r * 0.1f, fill)
-                canvas.drawRoundRect(RectF(cx + r * 0.15f, cy - r * 0.75f, cx + r * 0.55f, cy + r * 0.75f), r * 0.1f, r * 0.1f, fill)
+                val rr = r * 0.10f
+                canvas.drawRoundRect(cx - r * 0.55f, cy - r * 0.75f, cx - r * 0.15f, cy + r * 0.75f, rr, rr, fill)
+                canvas.drawRoundRect(cx + r * 0.15f, cy - r * 0.75f, cx + r * 0.55f, cy + r * 0.75f, rr, rr, fill)
             }
             Kind.CLOSE -> {
                 canvas.drawLine(cx - r * 0.55f, cy - r * 0.55f, cx + r * 0.55f, cy + r * 0.55f, stroke)
@@ -117,14 +132,16 @@ class IconView(
                 canvas.drawLine(cx + r * 0.45f, cy - r * 0.35f, cx, cy - r * 0.72f, stroke)
             }
             Kind.BOX -> {
-                canvas.drawRoundRect(RectF(cx - r * 0.85f, cy - r * 0.65f, cx + r * 0.85f, cy + r * 0.65f), r * 0.18f, r * 0.18f, stroke)
+                val rr = r * 0.18f
+                canvas.drawRoundRect(cx - r * 0.85f, cy - r * 0.65f, cx + r * 0.85f, cy + r * 0.65f, rr, rr, stroke)
                 canvas.drawLine(cx - r * 0.45f, cy - r * 0.65f, cx - r * 0.45f, cy - r * 1.0f, stroke)
                 canvas.drawLine(cx + r * 0.45f, cy - r * 0.65f, cx + r * 0.45f, cy - r * 1.0f, stroke)
             }
             Kind.REFRESH -> {
-                val rect = RectF(cx - r * 0.75f, cy - r * 0.75f, cx + r * 0.75f, cy + r * 0.75f)
+                rect.set(cx - r * 0.75f, cy - r * 0.75f, cx + r * 0.75f, cy + r * 0.75f)
                 canvas.drawArc(rect, -40f, 250f, false, stroke)
-                val tip = Path()
+                val tip = path1
+                tip.reset()
                 tip.moveTo(cx + r * 0.60f, cy - r * 0.80f)
                 tip.lineTo(cx + r * 0.95f, cy - r * 0.40f)
                 tip.lineTo(cx + r * 0.42f, cy - r * 0.32f)
@@ -132,19 +149,20 @@ class IconView(
                 canvas.drawPath(tip, fill)
             }
             Kind.STAR -> {
-                val p = Path()
+                val p = path1
+                p.reset()
                 for (i in 0 until 8) {
-                    val angle = Math.toRadians(-90.0 + i * 45.0)
                     val rr = if (i % 2 == 0) r * 0.95f else r * 0.38f
-                    val x = cx + (kotlin.math.cos(angle) * rr).toFloat()
-                    val y = cy + (kotlin.math.sin(angle) * rr).toFloat()
+                    val x = cx + STAR_COS[i] * rr
+                    val y = cy + STAR_SIN[i] * rr
                     if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
                 }
                 p.close()
                 canvas.drawPath(p, fill)
             }
             Kind.CHECK -> {
-                val p = Path()
+                val p = path1
+                p.reset()
                 p.moveTo(cx - r * 0.65f, cy + r * 0.05f)
                 p.lineTo(cx - r * 0.15f, cy + r * 0.55f)
                 p.lineTo(cx + r * 0.75f, cy - r * 0.55f)
@@ -155,7 +173,7 @@ class IconView(
     }
 
     private fun drawPaw(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-        canvas.drawOval(RectF(cx - r * 0.78f, cy - r * 0.15f, cx + r * 0.78f, cy + r * 0.88f), fill)
+        canvas.drawOval(cx - r * 0.78f, cy - r * 0.15f, cx + r * 0.78f, cy + r * 0.88f, fill)
         canvas.drawCircle(cx - r * 0.82f, cy - r * 0.52f, r * 0.30f, fill)
         canvas.drawCircle(cx - r * 0.30f, cy - r * 0.88f, r * 0.30f, fill)
         canvas.drawCircle(cx + r * 0.30f, cy - r * 0.88f, r * 0.30f, fill)
@@ -163,7 +181,8 @@ class IconView(
     }
 
     private fun drawEars(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-        val p = Path()
+        val p = path1
+        p.reset()
         p.moveTo(cx - r * 0.95f, cy - r * 0.10f)
         p.lineTo(cx - r * 0.60f, cy - r * 1.05f)
         p.lineTo(cx - r * 0.08f, cy - r * 0.45f)
@@ -174,14 +193,16 @@ class IconView(
         p.close()
         canvas.drawPath(p, stroke)
 
-        val inner = Path()
+        val inner = path2
+        inner.reset()
         inner.moveTo(cx - r * 0.60f, cy - r * 0.22f)
         inner.lineTo(cx - r * 0.45f, cy - r * 0.72f)
         inner.lineTo(cx - r * 0.18f, cy - r * 0.38f)
         inner.close()
         canvas.drawPath(inner, fill)
 
-        val inner2 = Path()
+        val inner2 = path3
+        inner2.reset()
         inner2.moveTo(cx + r * 0.60f, cy - r * 0.22f)
         inner2.lineTo(cx + r * 0.45f, cy - r * 0.72f)
         inner2.lineTo(cx + r * 0.18f, cy - r * 0.38f)
@@ -190,7 +211,8 @@ class IconView(
     }
 
     private fun drawFurryHead(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-        val leftEar = Path()
+        val leftEar = path1
+        leftEar.reset()
         leftEar.moveTo(cx - r * 1.00f, cy - r * 0.15f)
         leftEar.lineTo(cx - r * 1.15f, cy - r * 1.30f)
         leftEar.lineTo(cx - r * 0.35f, cy - r * 0.62f)
@@ -198,7 +220,8 @@ class IconView(
         canvas.drawPath(leftEar, dark)
         canvas.drawPath(leftEar, stroke)
 
-        val rightEar = Path()
+        val rightEar = path2
+        rightEar.reset()
         rightEar.moveTo(cx + r * 1.00f, cy - r * 0.15f)
         rightEar.lineTo(cx + r * 1.15f, cy - r * 1.30f)
         rightEar.lineTo(cx + r * 0.35f, cy - r * 0.62f)
@@ -206,7 +229,8 @@ class IconView(
         canvas.drawPath(rightEar, dark)
         canvas.drawPath(rightEar, stroke)
 
-        val head = Path()
+        val head = path3
+        head.reset()
         head.moveTo(cx - r * 0.95f, cy - r * 0.10f)
         head.quadTo(cx - r * 1.05f, cy + r * 0.80f, cx, cy + r * 1.05f)
         head.quadTo(cx + r * 1.05f, cy + r * 0.80f, cx + r * 0.95f, cy - r * 0.10f)
@@ -217,5 +241,20 @@ class IconView(
 
         canvas.drawCircle(cx - r * 0.38f, cy + r * 0.28f, r * 0.14f, fill)
         canvas.drawCircle(cx + r * 0.38f, cy + r * 0.28f, r * 0.14f, fill)
+    }
+
+    companion object {
+        private val GEAR_COS = FloatArray(8) { i ->
+            kotlin.math.cos(Math.toRadians(i * 45.0)).toFloat()
+        }
+        private val GEAR_SIN = FloatArray(8) { i ->
+            kotlin.math.sin(Math.toRadians(i * 45.0)).toFloat()
+        }
+        private val STAR_COS = FloatArray(8) { i ->
+            kotlin.math.cos(Math.toRadians(-90.0 + i * 45.0)).toFloat()
+        }
+        private val STAR_SIN = FloatArray(8) { i ->
+            kotlin.math.sin(Math.toRadians(-90.0 + i * 45.0)).toFloat()
+        }
     }
 }

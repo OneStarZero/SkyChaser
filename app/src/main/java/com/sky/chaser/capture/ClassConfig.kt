@@ -93,6 +93,11 @@ object ClassConfig {
         return raw == "normal_flower"
     }
 
+    fun isPersonClass(classId: Int): Boolean {
+        val raw = classes.getOrNull(classId)?.rawName ?: return false
+        return raw == "person" || raw == "player"
+    }
+
     private fun displayOf(raw: String): String {
         return when (raw) {
             "dark_child" -> "小黑"
@@ -105,6 +110,7 @@ object ClassConfig {
             "sky_child" -> "光之子"
             "wing_light" -> "金人"
             "player" -> "玩家"
+            "person" -> "玩家"
             "candle" -> "蜡烛"
             "dye" -> "染料"
             else -> raw

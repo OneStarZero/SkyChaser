@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import com.sky.chaser.capture.ClassConfig
 import com.sky.chaser.capture.DetectedObject
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
@@ -31,13 +32,21 @@ object AutoGestureController {
     private var lastLostReturnMs = 0L
     private var returningHome = false
 
+    private var cachedOrientation = -1
+    private var cachedScreenW = 0
+    private var cachedScreenH = 0
+    private var cachedStatusBar = 0
+    private var cachedNavBar = 0
+
     fun reset() {
+        mainHandler.removeCallbacksAndMessages(null)
         lastTapMs = 0L
         lastTapX = -1f
         lastTapY = -1f
         lastTargetSeenMs = -1L
         lastLostReturnMs = 0L
         returningHome = false
+        cachedOrientation = -1
     }
 
     fun handle(context: Context, objects: List<DetectedObject>) {
@@ -45,13 +54,15 @@ object AutoGestureController {
         if (!SkyAccessibilityService.isReady()) return
         if (StarChartAutoLight.isRunning()) return
 
+        ensureMetrics(context)
         val now = SystemClock.elapsedRealtime()
-        val (screenW, screenH) = screenSize(context)
+        val screenW = cachedScreenW
+        val screenH = cachedScreenH
         val margin = dp(context, 16f)
         val safeLeft = margin.toFloat()
         val safeRight = (screenW - margin).coerceAtLeast(margin).toFloat()
-        val statusBar = statusBarHeight(context)
-        val navBar = navBarHeight(context)
+        val statusBar = cachedStatusBar
+        val navBar = cachedNavBar
         val safeTop = (statusBar + margin).toFloat()
         val safeBottom = (screenH - navBar - margin).coerceAtLeast(statusBar + margin).toFloat()
 
@@ -134,33 +145,36 @@ object AutoGestureController {
     }
 
     private fun isActionable(o: DetectedObject): Boolean {
-        return when (o.classId) {
-            1 -> OverlaySettings.autoGestureDye
-            2 -> OverlaySettings.autoGestureFlower
-            3, 5 -> OverlaySettings.autoGestureCandle &&
+        val cls = o.classId
+        return when {
+            ClassConfig.isDyeClass(cls) -> OverlaySettings.autoGestureDye
+            ClassConfig.isFlowerClass(cls) -> OverlaySettings.autoGestureFlower
+            ClassConfig.isCandleClass(cls) -> OverlaySettings.autoGestureCandle &&
                 o.status != "已点燃" &&
                 o.status != "已收集"
-            6 -> OverlaySettings.autoGestureWing && !OverlaySettings.winglessAccount
+            ClassConfig.isWingClass(cls) -> OverlaySettings.autoGestureWing && !OverlaySettings.winglessAccount
             else -> false
         }
     }
 
     private fun priorityOf(o: DetectedObject): Int {
-        return when (o.classId) {
-            6 -> 100
-            3, 5 -> 80
-            1 -> 60
-            2 -> 50
+        val cls = o.classId
+        return when {
+            ClassConfig.isWingClass(cls) -> 100
+            ClassConfig.isCandleClass(cls) -> 80
+            ClassConfig.isDyeClass(cls) -> 60
+            ClassConfig.isFlowerClass(cls) -> 50
             else -> 0
         }
     }
 
     private fun actionName(o: DetectedObject): String {
-        return when (o.classId) {
-            3, 5 -> "自动点火"
-            6 -> "自动拾取金人"
-            1 -> "自动拾取染料蝴蝶"
-            2 -> "自动拾取大花"
+        val cls = o.classId
+        return when {
+            ClassConfig.isCandleClass(cls) -> "自动点火"
+            ClassConfig.isWingClass(cls) -> "自动拾取金人"
+            ClassConfig.isDyeClass(cls) -> "自动拾取染料蝴蝶"
+            ClassConfig.isFlowerClass(cls) -> "自动拾取大花"
             else -> "自动点击"
         }
     }
@@ -179,17 +193,25 @@ object AutoGestureController {
         }, 450L)
     }
 
-    private fun screenSize(context: Context): Pair<Int, Int> {
+    private fun ensureMetrics(context: Context) {
+        val orientation = context.resources.configuration.orientation
+        if (orientation == cachedOrientation && cachedScreenW > 0 && cachedScreenH > 0) return
+
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val b = wm.currentWindowMetrics.bounds
-            b.width() to b.height()
+            cachedScreenW = b.width()
+            cachedScreenH = b.height()
         } else {
             val dm = DisplayMetrics()
             @Suppress("DEPRECATION")
             wm.defaultDisplay.getRealMetrics(dm)
-            dm.widthPixels to dm.heightPixels
+            cachedScreenW = dm.widthPixels
+            cachedScreenH = dm.heightPixels
         }
+        cachedStatusBar = statusBarHeight(context)
+        cachedNavBar = navBarHeight(context)
+        cachedOrientation = orientation
     }
 
     private fun statusBarHeight(context: Context): Int = dimen(context, "status_bar_height")
