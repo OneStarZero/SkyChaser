@@ -15,6 +15,9 @@ val appVersionName = if (suffix.isEmpty()) baseName else "$baseName$suffix"
 val appVersionCode = vProps["VERSION_CODE"].toString().toInt()
 
 android {
+    namespace = "com.sky.chaser"
+    compileSdk = 34
+
     // === NCNN native build ===
     ndkVersion = "26.1.10909125"
     externalNativeBuild {
@@ -23,12 +26,6 @@ android {
             version = "3.22.1"
         }
     }
-    androidResources {
-        noCompress += listOf("tflite", "param", "bin")
-    }
-
-    namespace = "com.sky.chaser"
-    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.sky.chaser"
@@ -36,6 +33,10 @@ android {
         targetSdk = 28
         versionCode = appVersionCode
         versionName = appVersionName
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildFeatures {
@@ -43,9 +44,20 @@ android {
     }
 
     androidResources {
-        noCompress += "tflite"
+        noCompress += listOf("tflite", "param", "bin")
     }
 
+    signingConfigs {
+        create("release") {
+            val sf = project.findProperty("SKY_STORE_FILE") as String?
+            if (sf != null) {
+                storeFile = file(sf)
+                storePassword = project.findProperty("SKY_STORE_PASSWORD") as String?
+                keyAlias = project.findProperty("SKY_KEY_ALIAS") as String?
+                keyPassword = project.findProperty("SKY_KEY_PASSWORD") as String?
+            }
+        }
+    }
 
     buildTypes {
         release {
