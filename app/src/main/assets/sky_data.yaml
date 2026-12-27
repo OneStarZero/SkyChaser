@@ -4,10 +4,10 @@ val: valid/images
 test: test/images
 nc: 7
 names:
-     0: dark_child,
-     1: dye_flower, 
-     2: normal_flower, 
-     3: red_candle, 
-     4: sky_child,
-     5: white_candle, 
+     0: dark_child
+     1: dye_flower
+     2: normal_flower
+     3: red_candle
+     4: sky_child
+     5: white_candle
      6: wing_light
