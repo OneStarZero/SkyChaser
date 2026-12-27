@@ -189,6 +189,32 @@ object UiKit {
         }
         row.addView(label)
 
+        if (!detail.isNullOrBlank()) {
+            val infoBtn = Button(context).apply {
+                text = "ⓘ"
+                isAllCaps = false
+                setTextColor(Theme.ACCENT_ICE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
+                setPadding(0, 0, 0, 0)
+                minWidth = 0
+                minHeight = 0
+                background = roundedBg(
+                    Theme.BG_ELEVATED,
+                    dp(context, 12f).toFloat(),
+                    Theme.ACCENT_ICE,
+                    dp(context, 1f)
+                )
+                layoutParams = LinearLayout.LayoutParams(dp(context, 24f), dp(context, 24f)).apply {
+                    marginEnd = dp(context, 6f)
+                }
+                setOnClickListener {
+                    showDetailDialog(context, title, detail)
+                }
+            }
+            pressScale(infoBtn)
+            row.addView(infoBtn)
+        }
+
         val trackW = dp(context, if (compact) 34f else 40f)
         val trackH = dp(context, if (compact) 18f else 22f)
         val knobD = dp(context, if (compact) 14f else 18f)
@@ -267,31 +293,29 @@ object UiKit {
         titleRow.addView(label)
 
         if (!detail.isNullOrBlank()) {
-            val btnSize = dp(context, 24f)
-            val detailBtn = TextView(context).apply {
-                text = "?"
+            val infoBtn = Button(context).apply {
+                text = "ⓘ"
+                isAllCaps = false
                 setTextColor(Theme.ACCENT_ICE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 12f else 13f)
                 setPadding(0, 0, 0, 0)
+                minWidth = 0
+                minHeight = 0
                 background = roundedBg(
                     Theme.BG_ELEVATED,
-                    btnSize.toFloat() / 2f,
+                    dp(context, 12f).toFloat(),
                     Theme.ACCENT_ICE,
                     dp(context, 1f)
                 )
-                layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(context, 24f), dp(context, 24f)).apply {
                     marginEnd = dp(context, 6f)
                 }
                 setOnClickListener {
                     showDetailDialog(context, title, detail)
                 }
             }
-            pressScale(detailBtn)
-            titleRow.addView(detailBtn)
+            pressScale(infoBtn)
+            titleRow.addView(infoBtn)
         }
 
         val valueText = TextView(context).apply {

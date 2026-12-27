@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 class ScreenCaptureManager(
     private val context: Context,
-    private val onFrame: (CaptureFrame) -> Unit
+    private val onFrame: (CaptureFrame) -> Unit,
+    private val onInterrupted: (String) -> Unit = {}
 ) {
 
     private var projection: MediaProjection? = null
@@ -55,20 +56,23 @@ class ScreenCaptureManager(
     var isRunning: Boolean = false
         private set
 
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            Log.w(TAG, "MediaProjection onStop")
+            runCatching {
+                stop()
+                onInterrupted("屏幕捕获被系统中断，请重新开启采集")
+            }
+        }
+    }
+
     fun start(resultCode: Int, data: Intent): Boolean {
         if (isRunning) return true
         return try {
             val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val mp = mgr.getMediaProjection(resultCode, data) ?: return false
             projection = mp
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                mp.registerCallback(object : MediaProjection.Callback() {
-                    override fun onStop() {
-                        stop()
-                    }
-                }, handler)
-            }
+            runCatching { mp.registerCallback(projectionCallback, handler) }
 
             currentScale = OverlaySettings.captureScale.coerceIn(0.2f, 1.0f)
             createDisplay(mp)
@@ -264,6 +268,7 @@ class ScreenCaptureManager(
         scaleUpdateRunnable?.let { handler.removeCallbacks(it) }
         scaleUpdateRunnable = null
 
+        runCatching { projection?.unregisterCallback(projectionCallback) }
         runCatching { virtualDisplay?.release() }
         runCatching { imageReader?.close() }
         runCatching { projection?.stop() }

@@ -49,9 +49,6 @@ class SkyChaserService : Service() {
         }
     }
 
-    /**
-     * 仅用于两次检测之间保持追踪平滑，不再限制绘制帧率。
-     */
     private val ticker = object : Runnable {
         override fun run() {
             if (!tickerRunning) return
@@ -136,7 +133,20 @@ class SkyChaserService : Service() {
         }
         try {
             lastScaleApplied = OverlaySettings.captureScale
-            val mgr = ScreenCaptureManager(this) { frame -> onFrame(frame) }
+            val mgr = ScreenCaptureManager(
+                context = this,
+                onFrame = { frame -> onFrame(frame) },
+                onInterrupted = { msg ->
+                    AppLogger.w("SkyChaserService", msg)
+                    active = false
+                    pendingFrame.getAndSet(null)?.let { capture?.releaseFrameBitmap(it.bitmap) }
+                    runCatching { capture?.stop() }
+                    capture = null
+                    tracker.clear()
+                    overlay?.clearObjects()
+                    overlay?.updateCaptureState(false, msg)
+                }
+            )
             if (!mgr.start(c, d)) {
                 overlay?.updateCaptureState(false, "启动采集失败")
                 AppLogger.e("SkyChaserService", "启动采集失败")
@@ -191,7 +201,6 @@ class SkyChaserService : Service() {
                     val raw = detector.detect(frame.bitmap, frame.frameIndex)
                     val tracked = tracker.update(raw, frame.timestampMs)
                     val mainObj = tracked.maxByOrNull { it.confidence }
-                    // 采集一帧就立即刷新一次绘制，不限频
                     mainHandler.post {
                         if (active && OverlaySettings.drawMaster) {
                             overlay?.submitResult(
