@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'v*'
 
 concurrency:
   group: skychaser-release-${{ github.ref_name }}
@@ -61,7 +63,6 @@ jobs:
           echo "project=${PROJECT_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
-          echo "Project=$PROJECT_NAME Version=$VERSION_NAME Code=$CODE"
 
       - name: Decode Keystore
         shell: bash
@@ -113,7 +114,7 @@ jobs:
           fi
 
           sed -i '/^[[:space:]]*splits[[:space:]]*{/,/^[[:space:]]*}/d' "$GRADLE_FILE"
-          sed -i '0,/android {/s//android {\n    splits {\n        abi {\n            isEnable = true\n            reset()\n            include("arm64-v8a", "armeabi-v7a")\n            isUniversalApk = false\n        }\n    }/' "$GRADLE_FILE"
+          sed -i '0,/android {/s//android {\n    splits {\n        abi {\n            isEnable = true\n            reset()\n            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")\n            isUniversalApk = true\n        }\n    }/' "$GRADLE_FILE"
 
           mkdir -p app
           cat >> app/proguard-rules.pro <<'PROGUARD'
@@ -148,12 +149,13 @@ jobs:
 
           echo "Injected compression config"
 
-      - name: Build Split Release APKs
+      - name: Build All APKs
         shell: bash
         working-directory: .build_tmp
         run: |
           set -e
           chmod +x gradlew
+          sed -i '1s|^#!.*|#!/usr/bin/env bash|' gradlew
           ./gradlew :app:assembleRelease \
             --build-cache \
             --parallel \
@@ -178,6 +180,8 @@ jobs:
               *arm64-v8a*) NEW="${PROJECT}-${VERSION}-arm64-v8a.apk" ;;
               *armeabi-v7a*) NEW="${PROJECT}-${VERSION}-armeabi-v7a.apk" ;;
               *x86_64*) NEW="${PROJECT}-${VERSION}-x86_64.apk" ;;
+              *x86-*|*x86_*) NEW="${PROJECT}-${VERSION}-x86.apk" ;;
+              *universal*) NEW="${PROJECT}-${VERSION}-universal.apk" ;;
               *) NEW="${PROJECT}-${VERSION}-${base}" ;;
             esac
             cp "$apk" "out_apks/$NEW"
@@ -189,7 +193,7 @@ jobs:
             exit 1
           fi
 
-      - name: Zip Split APKs
+      - name: Zip All APKs
         shell: bash
         run: |
           set -e
@@ -200,8 +204,9 @@ jobs:
           zip -9 -r "../${PROJECT}-${VERSION}-apks.zip" .
           cd ..
           ls -lh "${PROJECT}-${VERSION}-apks.zip"
+          unzip -l "${PROJECT}-${VERSION}-apks.zip"
 
-      - name: Upload ZIP Artifact
+      - name: Upload APK Bundle
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apks

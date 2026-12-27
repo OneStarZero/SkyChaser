@@ -7,7 +7,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.View
-import androidx.core.content.ContextCompat
 import com.sky.chaser.R
 
 class IconView(
@@ -27,17 +26,14 @@ class IconView(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = tintColor
         style = Paint.Style.FILL
     }
-
     private val dark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Theme.BG_DEEP
         style = Paint.Style.FILL
     }
-
     private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Theme.TEXT_PRIMARY
         style = Paint.Style.FILL
@@ -49,7 +45,7 @@ class IconView(
         UiKit.pressScale(this)
         if (kind == Kind.FURRY_BITMAP) {
             furryDrawable = runCatching {
-                ContextCompat.getDrawable(context, R.drawable.ic_floating_ball)
+                context.getDrawable(R.drawable.ic_floating_ball)
             }.getOrNull()
         }
     }

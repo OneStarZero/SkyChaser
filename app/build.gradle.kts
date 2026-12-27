@@ -15,6 +15,18 @@ val appVersionName = if (suffix.isEmpty()) baseName else "$baseName$suffix"
 val appVersionCode = vProps["VERSION_CODE"].toString().toInt()
 
 android {
+    // === NCNN native build ===
+    ndkVersion = "26.1.10909125"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    androidResources {
+        noCompress += listOf("tflite", "param", "bin")
+    }
+
     namespace = "com.sky.chaser"
     compileSdk = 34
 
@@ -26,17 +38,23 @@ android {
         versionName = appVersionName
     }
 
-    buildFeatures { buildConfig = true }
+    buildFeatures {
+        buildConfig = true
+    }
 
     androidResources {
         noCompress += "tflite"
     }
 
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             if (project.findProperty("SKY_STORE_FILE") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -47,7 +65,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 }
 
 dependencies {

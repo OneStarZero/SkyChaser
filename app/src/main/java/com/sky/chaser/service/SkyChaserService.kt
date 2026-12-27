@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import androidx.core.app.NotificationCompat
 import com.sky.chaser.capture.CaptureFrame
 import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.capture.ScreenCaptureManager
@@ -248,14 +247,20 @@ class SkyChaserService : Service() {
         }
     }
 
-    private fun buildNoti(): Notification =
-        NotificationCompat.Builder(this, CHANNEL)
+    private fun buildNoti(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
             .setContentTitle("SkyChaser 运行中")
             .setContentText("实时视觉识别")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+    }
 
     companion object {
         const val CHANNEL = "sky_chaser_service"

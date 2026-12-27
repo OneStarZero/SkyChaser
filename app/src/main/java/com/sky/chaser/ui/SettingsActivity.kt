@@ -10,9 +10,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
 import com.sky.chaser.BuildConfig
+import com.sky.chaser.R
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.FurryBackgroundView
 import com.sky.chaser.core.OverlaySettings
@@ -23,10 +22,9 @@ import com.sky.chaser.permission.PermissionChecker
 import com.sky.chaser.service.SkyChaserService
 import com.sky.chaser.update.UpdateChecker
 import com.sky.chaser.update.UpdateResult
-import kotlinx.coroutines.launch
 import java.io.File
 
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : Activity() {
 
     private lateinit var container: LinearLayout
     private lateinit var updateStatus: TextView
@@ -116,7 +114,6 @@ class SettingsActivity : AppCompatActivity() {
             container.addView(row)
         }
 
-        // 清除缓存
         container.addView(UiKit.section(this, "维护"))
         val clearRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -135,7 +132,6 @@ class SettingsActivity : AppCompatActivity() {
         })
         container.addView(clearRow)
 
-        // 应用信息
         val infoSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, UiKit.dp(this@SettingsActivity, 16f), 0, 0)
@@ -204,26 +200,28 @@ class SettingsActivity : AppCompatActivity() {
         updateStatus.text = "检测中..."
         updateStatus.setTextColor(Theme.TEXT_SECONDARY)
 
-        lifecycleScope.launch {
-            when (val res = UpdateChecker.check(BuildConfig.VERSION_NAME)) {
-                is UpdateResult.Success -> {
-                    val info = res.info
-                    if (info.hasUpdate) {
-                        updateStatus.text = "发现新版本：${info.latestTag}"
-                        updateStatus.setTextColor(Theme.WARNING)
-                        showUpdateDialog(info)
-                    } else {
-                        updateStatus.text = "当前已是最新版本 (v${info.currentVersion})"
-                        updateStatus.setTextColor(Theme.SUCCESS)
+        Thread {
+            val res = UpdateChecker.check(BuildConfig.VERSION_NAME)
+            runOnUiThread {
+                when (res) {
+                    is UpdateResult.Success -> {
+                        val info = res.info
+                        if (info.hasUpdate) {
+                            updateStatus.text = "发现新版本：${info.latestTag}"
+                            updateStatus.setTextColor(Theme.WARNING)
+                            showUpdateDialog(info)
+                        } else {
+                            updateStatus.text = "当前已是最新版本 (v${info.currentVersion})"
+                            updateStatus.setTextColor(Theme.SUCCESS)
+                        }
+                    }
+                    is UpdateResult.Error -> {
+                        updateStatus.text = res.message
+                        updateStatus.setTextColor(Theme.ERROR)
                     }
                 }
-
-                is UpdateResult.Error -> {
-                    updateStatus.text = res.message
-                    updateStatus.setTextColor(Theme.ERROR)
-                }
             }
-        }
+        }.start()
     }
 
     private fun showUpdateDialog(info: com.sky.chaser.update.UpdateInfo) {
@@ -257,7 +255,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == MainActivity.REQ_PROJECTION) {
-            if (resultCode == Activity.RESULT_OK && data != null) {
+            if (resultCode == RESULT_OK && data != null) {
                 PermissionChecker.markMediaProjectionGranted(this, true)
                 SkyChaserService.start(this)
                 SkyChaserService.sendResult(this, resultCode, data)

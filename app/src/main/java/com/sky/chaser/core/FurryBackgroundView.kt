@@ -29,11 +29,10 @@ class FurryBackgroundView @JvmOverloads constructor(
 
     private val mascotBitmap: Bitmap? = loadRandomMascot()
 
-    private val mascotX = 0.42f + rng.nextFloat() * 0.16f
-    private val mascotY = 0.54f + rng.nextFloat() * 0.10f
-    private val mascotScale = 0.62f + rng.nextFloat() * 0.16f
     private val mascotFlip = rng.nextBoolean()
-    private val mascotAlpha = 66 + rng.nextInt(30)
+    private val mascotOffsetX = (rng.nextFloat() - 0.5f) * 0.08f
+    private val mascotOffsetY = (rng.nextFloat() - 0.5f) * 0.06f
+    private val mascotAlpha = 68 + rng.nextInt(30)
 
     private val stars = List(90) {
         Star(
@@ -113,53 +112,24 @@ class FurryBackgroundView @JvmOverloads constructor(
         }
 
         val bmp = mascotBitmap ?: return
-        val cx = w * mascotX
-        val cy = h * mascotY
-        val targetSize = (full * mascotScale).toInt().coerceAtLeast(160)
-        val bw = bmp.width
-        val bh = bmp.height
-        val ratio = bw.toFloat() / bh.toFloat()
-        val dstW: Int
-        val dstH: Int
-        if (ratio >= 1f) {
-            dstW = targetSize
-            dstH = (targetSize / ratio).toInt()
-        } else {
-            dstH = targetSize
-            dstW = (targetSize * ratio).toInt()
-        }
+        val cx = w * (0.5f + mascotOffsetX)
+        val cy = h * (0.5f + mascotOffsetY)
 
-        val boxHalfW = dstW / 2f + density * 12f
-        val boxHalfH = dstH / 2f + density * 12f
-        val corner = min(boxHalfW, boxHalfH) * 0.26f
-        val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(64, 56, 189, 248)
-            style = Paint.Style.STROKE
-            strokeWidth = density * 1.2f
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawLine(cx - boxHalfW, cy - boxHalfH, cx - boxHalfW + corner, cy - boxHalfH, boxPaint)
-        canvas.drawLine(cx - boxHalfW, cy - boxHalfH, cx - boxHalfW, cy - boxHalfH + corner, boxPaint)
-        canvas.drawLine(cx + boxHalfW, cy - boxHalfH, cx + boxHalfW - corner, cy - boxHalfH, boxPaint)
-        canvas.drawLine(cx + boxHalfW, cy - boxHalfH, cx + boxHalfW, cy - boxHalfH + corner, boxPaint)
-        canvas.drawLine(cx - boxHalfW, cy + boxHalfH, cx - boxHalfW + corner, cy + boxHalfH, boxPaint)
-        canvas.drawLine(cx - boxHalfW, cy + boxHalfH, cx - boxHalfW, cy + boxHalfH - corner, boxPaint)
-        canvas.drawLine(cx + boxHalfW, cy + boxHalfH, cx + boxHalfW - corner, cy + boxHalfH, boxPaint)
-        canvas.drawLine(cx + boxHalfW, cy + boxHalfH, cx + boxHalfW, cy + boxHalfH - corner, boxPaint)
+        // 自适应撑满：按屏幕高度或宽度取最大覆盖，保持比例，不透明部分覆盖全屏
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        val scale = max(w / bw, h / bh) * 1.05f
+        val dstW = (bw * scale).toInt()
+        val dstH = (bh * scale).toInt()
 
-        val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(56, 125, 211, 252)
-            strokeWidth = density * 1.0f
-        }
-        canvas.drawLine(cx, 0f, cx, cy - boxHalfH, rayPaint)
-
-        bmpPaint.alpha = mascotAlpha
         dstRect.set(
             (cx - dstW / 2f).toInt(),
             (cy - dstH / 2f).toInt(),
             (cx + dstW / 2f).toInt(),
             (cy + dstH / 2f).toInt()
         )
+
+        bmpPaint.alpha = mascotAlpha
         if (mascotFlip) {
             canvas.save()
             canvas.scale(-1f, 1f, cx, cy)
