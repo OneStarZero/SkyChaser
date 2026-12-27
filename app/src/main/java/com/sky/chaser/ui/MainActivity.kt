@@ -1,6 +1,7 @@
 package com.sky.chaser.ui
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -15,6 +16,7 @@ import android.widget.TextView
 import com.sky.chaser.BuildConfig
 import com.sky.chaser.R
 import com.sky.chaser.core.AppLogger
+import com.sky.chaser.core.Engine
 import com.sky.chaser.core.FurryBackgroundView
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.SafeArea
@@ -129,13 +131,26 @@ class MainActivity : Activity() {
                     PermissionChecker.openOverlaySettings(this@MainActivity)
                     return@setOnClickListener
                 }
-                requestProjection()
+                if (!OverlaySettings.engineChosen) {
+                    showEnginePicker { requestProjection() }
+                } else {
+                    requestProjection()
+                }
             }
         }
         content.addView(start, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this@MainActivity, 48f)
         ).apply {
             topMargin = UiKit.dp(this@MainActivity, 20f)
+        })
+
+        val engineBtn = UiKit.secondaryButton(this, "选择识别引擎").apply {
+            setOnClickListener { showEnginePicker { refresh() } }
+        }
+        content.addView(engineBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(this@MainActivity, 46f)
+        ).apply {
+            topMargin = UiKit.dp(this@MainActivity, 10f)
         })
 
         val settings = UiKit.secondaryButton(this, "设置与权限管理").apply {
@@ -154,6 +169,24 @@ class MainActivity : Activity() {
         setContentView(rootFrame)
 
         UiKit.animateIn(content, this, 200L)
+    }
+
+    private fun showEnginePicker(onChosen: () -> Unit) {
+        val engines = Engine.values()
+        val labels = engines.map { "${it.label}\n${it.desc}" }.toTypedArray()
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("选择识别引擎")
+            .setItems(labels) { _, which ->
+                val engine = engines[which]
+                OverlaySettings.engine = engine
+                OverlaySettings.engineChosen = true
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync()
+                AppLogger.i("MainActivity", "选择引擎: ${engine.label}")
+                onChosen()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun requestProjection() {
@@ -188,10 +221,11 @@ class MainActivity : Activity() {
     private fun refresh() {
         val snap = PermissionChecker.snapshot(this)
         val missing = snap.toItems().filter { it.required && !it.granted }
+        val engineText = "当前引擎：${OverlaySettings.engine.label}"
         permStatus.text = if (missing.isEmpty()) {
-            "权限就绪 · 采集由悬浮窗开关控制（默认 30 FPS）"
+            "$engineText\n权限就绪 · 采集由悬浮窗开关控制（默认 30 FPS）"
         } else {
-            "缺少必要权限: " + missing.joinToString("、") { it.title }
+            "$engineText\n缺少必要权限: " + missing.joinToString("、") { it.title }
         }
         permStatus.setTextColor(if (missing.isEmpty()) Theme.SUCCESS else Theme.WARNING)
     }

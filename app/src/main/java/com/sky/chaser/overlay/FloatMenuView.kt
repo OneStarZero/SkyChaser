@@ -1,9 +1,9 @@
 package com.sky.chaser.overlay
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.sky.chaser.capture.ClassConfig
 import com.sky.chaser.core.AppLogger
+import com.sky.chaser.core.Engine
 import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.Theme
@@ -61,24 +62,10 @@ class FloatMenuView(private val context: Context) {
             setBackgroundColor(0x00000000)
         }
 
-        // 悬浮球：直接图片 + 纯蓝描边，无底圆
+        // 悬浮球：纯图片，无边框、无底色
         val ballSize = UiKit.dp(context, 48f)
-        val ballView = FrameLayout(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x00000000)
-                setStroke(UiKit.dp(context, 2f), Theme.ACCENT_ICE)
-            }
+        val ballView = IconView(context, IconView.Kind.FURRY_BITMAP, Theme.ACCENT_ICE).apply {
             layoutParams = FrameLayout.LayoutParams(ballSize, ballSize)
-            clipToOutline = true
-            addView(
-                IconView(context, IconView.Kind.FURRY_BITMAP, Theme.ACCENT_ICE),
-                FrameLayout.LayoutParams(
-                    ballSize - UiKit.dp(context, 4f),
-                    ballSize - UiKit.dp(context, 4f),
-                    Gravity.CENTER
-                )
-            )
         }
         ball = ballView
 
@@ -370,7 +357,63 @@ class FloatMenuView(private val context: Context) {
         }
     }
 
+    private fun buildEngineRow(): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 6f))
+        }
+        val title = TextView(context).apply {
+            text = "识别引擎：${OverlaySettings.engine.label}"
+            setTextColor(Theme.TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btn = TextView(context).apply {
+            text = "切换"
+            setTextColor(Theme.ACCENT_ICE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(
+                UiKit.dp(context, 10f), UiKit.dp(context, 5f),
+                UiKit.dp(context, 10f), UiKit.dp(context, 5f)
+            )
+            background = UiKit.roundedBg(
+                Theme.BG_ELEVATED,
+                UiKit.dp(context, Theme.R8).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, 1f)
+            )
+            setOnClickListener { showEnginePicker(title) }
+        }
+        row.addView(title)
+        row.addView(btn)
+        return row
+    }
+
+    private fun showEnginePicker(titleView: TextView) {
+        val engines = Engine.values()
+        val labels = engines.map { "${it.label}\n${it.desc}" }.toTypedArray()
+        val dialog = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("选择识别引擎")
+            .setItems(labels) { _, which ->
+                val engine = engines[which]
+                OverlaySettings.engine = engine
+                OverlaySettings.engineChosen = true
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+                titleView.text = "识别引擎：${engine.label}"
+                AppLogger.i("FloatMenuView", "切换引擎 -> ${engine.label}（重新开启采集后生效）")
+            }
+            .setNegativeButton("取消", null)
+            .create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
+    }
+
     private fun buildSettingsContent(inner: LinearLayout) {
+        // 识别引擎
+        inner.addView(buildEngineRow())
+
         inner.addView(UiKit.buildToggleRow(
             context = context,
             title = "绘制边界框",

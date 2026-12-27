@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.LinearLayout
@@ -158,12 +159,21 @@ object UiKit {
 
     fun showDetailDialog(context: Context, title: String, desc: String) {
         runCatching {
-            AlertDialog.Builder(context)
+            val dialog = AlertDialog.Builder(
+                context,
+                android.R.style.Theme_DeviceDefault_Dialog_Alert
+            )
                 .setTitle(title)
                 .setMessage(desc)
                 .setPositiveButton("知道了", null)
                 .create()
-                .show()
+
+            // 悬浮窗 / Service 的 Context 没有 Activity 的窗口 token，
+            // 必须显式设置成悬浮窗类型，否则 show() 会抛 BadTokenException。
+            if (context !is android.app.Activity) {
+                dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            }
+            dialog.show()
         }
     }
 
