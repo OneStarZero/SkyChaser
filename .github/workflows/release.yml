@@ -110,11 +110,13 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
           cmake --build ncnn-build --parallel
           cmake --install ncnn-build
-          mkdir -p app/src/main/cpp/ncnn/arm64-v8a/include
-          mkdir -p app/src/main/cpp/ncnn/arm64-v8a/lib
-          cp -r "$RUNNER_TEMP/ncnn-install/include/ncnn" app/src/main/cpp/ncnn/arm64-v8a/include/
-          cp "$RUNNER_TEMP/ncnn-install/lib/libncnn.a" app/src/main/cpp/ncnn/arm64-v8a/lib/
-          ls -lh app/src/main/cpp/ncnn/arm64-v8a/lib/libncnn.a
+
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include"
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib"
+          cp -r "$RUNNER_TEMP/ncnn-install/include/ncnn" "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include/"
+          cp "$RUNNER_TEMP/ncnn-install/lib/libncnn.a" "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib/"
+          ls -lh "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib/libncnn.a"
+          ls "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include/ncnn" | head
 
       - name: Bundle libomp
         shell: bash
@@ -122,11 +124,13 @@ jobs:
           set -e
           NDK_DIR="${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk/26.1.10909125}"
           OMP=$(find "$NDK_DIR" -name 'libomp.so' 2>/dev/null | grep -a 'aarch64' | head -n 1 || true)
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          cp "$OMP" app/src/main/jniLibs/arm64-v8a/libomp.so
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          cp "$OMP" "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libomp.so"
           CXX=$(find "$NDK_DIR" -name 'libc++_shared.so' 2>/dev/null | grep -a 'aarch64' | head -n 1 || true)
-          [ -n "$CXX" ] && cp "$CXX" app/src/main/jniLibs/arm64-v8a/libc++_shared.so
-          ls -lh app/src/main/jniLibs/arm64-v8a/
+          if [ -n "$CXX" ]; then
+            cp "$CXX" "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libc++_shared.so"
+          fi
+          ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/"
 
       - name: Build Release APK
         shell: bash
