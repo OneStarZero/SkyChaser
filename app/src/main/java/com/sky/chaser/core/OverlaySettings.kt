@@ -29,20 +29,21 @@ object OverlaySettings {
     @Volatile var maxObjects: Int = 15
     @Volatile var panelAlpha: Float = 0.92f
 
-    // 识别引擎：默认 TFLite（FP32 模型）
     @Volatile var engine: Engine = Engine.TFLITE
     @Volatile var engineChosen: Boolean = true
 
-    // 模型类别选择（空字符串表示自动使用 assets 中第一个可用模型）
     @Volatile var tfliteModel: String = ""
     @Volatile var ncnnModel: String = ""
 
-    // 自动手势注入
+    // 自动手势
     @Volatile var autoGestureEnabled: Boolean = false
     @Volatile var autoGestureCandle: Boolean = true
     @Volatile var autoGestureWing: Boolean = true
     @Volatile var autoGestureFlower: Boolean = true
     @Volatile var autoGestureDye: Boolean = true
+
+    // 无翼账号安全标记：true = 无翼，禁止一切金人拾取
+    @Volatile var winglessAccount: Boolean = false
 
     val classEnabled = BooleanArray(7) { true }
 
@@ -78,6 +79,7 @@ object OverlaySettings {
             autoGestureWing = true
             autoGestureFlower = true
             autoGestureDye = true
+            winglessAccount = false
             for (i in classEnabled.indices) classEnabled[i] = true
             saveNow(c)
             return
@@ -109,6 +111,7 @@ object OverlaySettings {
         autoGestureWing = p.getBoolean("auto_gesture_wing", true)
         autoGestureFlower = p.getBoolean("auto_gesture_flower", true)
         autoGestureDye = p.getBoolean("auto_gesture_dye", true)
+        winglessAccount = p.getBoolean("wingless_account", false)
 
         for (i in classEnabled.indices) {
             classEnabled[i] = p.getBoolean("cls_$i", true)
@@ -140,6 +143,7 @@ object OverlaySettings {
             .putBoolean("auto_gesture_wing", autoGestureWing)
             .putBoolean("auto_gesture_flower", autoGestureFlower)
             .putBoolean("auto_gesture_dye", autoGestureDye)
+            .putBoolean("wingless_account", winglessAccount)
             .apply()
 
         for (i in classEnabled.indices) {

@@ -19,6 +19,8 @@ import com.sky.chaser.core.IconView
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.Theme
 import com.sky.chaser.core.UiKit
+import com.sky.chaser.gesture.SkyAccessibilityService
+import com.sky.chaser.gesture.StarChartAutoLight
 import com.sky.chaser.service.SkyChaserService
 import kotlin.math.abs
 import kotlin.math.min
@@ -35,6 +37,7 @@ class FloatMenuView(private val context: Context) {
     private var settingsInner: LinearLayout? = null
     private var status: TextView? = null
     private var captureBtn: TextView? = null
+    private var starBtn: TextView? = null
     private var lp: WindowManager.LayoutParams? = null
 
     private var classNames: Array<String> = emptyArray()
@@ -63,7 +66,6 @@ class FloatMenuView(private val context: Context) {
             setBackgroundColor(0x00000000)
         }
 
-        // 悬浮球：纯图片，无边框、无底色
         val ballSize = UiKit.dp(context, 48f)
         val ballView = IconView(context, IconView.Kind.FURRY_BITMAP, Theme.ACCENT_ICE).apply {
             layoutParams = FrameLayout.LayoutParams(ballSize, ballSize)
@@ -120,6 +122,27 @@ class FloatMenuView(private val context: Context) {
         }
         panel.addView(status)
 
+        // 手势注入总开关放到主面板，和采集按钮同一页
+        panel.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "手势注入",
+            compact = true,
+            getter = { OverlaySettings.autoGestureEnabled },
+            onChanged = { enabled ->
+                if (enabled) {
+                    OverlaySettings.autoGestureEnabled = true
+                    OverlaySettings.notifyChanged()
+                    OverlaySettings.saveAsync(context)
+                    askWingless()
+                } else {
+                    OverlaySettings.autoGestureEnabled = false
+                    OverlaySettings.notifyChanged()
+                    OverlaySettings.saveAsync(context)
+                }
+                AppLogger.i("FloatMenuView", "手势注入 -> $enabled")
+            }
+        ))
+
         captureBtn = UiKit.primaryButton(context, if (OverlaySettings.drawMaster) "关闭采集" else "开启采集").apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setOnClickListener {
@@ -133,6 +156,16 @@ class FloatMenuView(private val context: Context) {
             }
         }
         panel.addView(captureBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
+        ).apply {
+            topMargin = UiKit.dp(context, 6f)
+        })
+
+        starBtn = UiKit.secondaryButton(context, "一键星盘点火").apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setOnClickListener { toggleStarChart() }
+        }
+        panel.addView(starBtn, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 32f)
         ).apply {
             topMargin = UiKit.dp(context, 6f)
@@ -276,6 +309,69 @@ class FloatMenuView(private val context: Context) {
         }
 
         updateCaptureState(OverlaySettings.drawMaster, null)
+        updateStarButton()
+    }
+
+    private fun toggleStarChart() {
+        if (StarChartAutoLight.isRunning()) {
+            StarChartAutoLight.stop()
+            updateStarButton()
+            return
+        }
+        if (!SkyAccessibilityService.isReady()) {
+            UiKit.showMessageDialog(context, "无法执行", "请先到系统设置中开启 SkyChaser 无障碍服务。")
+            return
+        }
+                UiKit.showConfirmDialog(
+            context,
+            "一键星盘点火",
+            "请先在光遇星盘中开启「列表模式」，并手动切到第一页，然后点击“从第一页开始”。\n" +
+                "程序会依次点击当前页列表中的点火位置，再自动向上滑动翻到下一页。",
+            "从第一页开始"
+        ) {
+            val ok = StarChartAutoLight.start(context) {
+                starBtn?.post { updateStarButton() }
+            }
+            if (!ok) {
+                UiKit.showMessageDialog(context, "无法开始", "无障碍服务未开启或正在运行。")
+            } else {
+                updateStarButton()
+            }
+        }
+
+    }
+
+    private fun updateStarButton() {
+        starBtn?.text = if (StarChartAutoLight.isRunning()) "停止星盘点火" else "一键星盘点火"
+    }
+
+    private fun askWingless() {
+        UiKit.showOptionDialog(
+            context,
+            "高危提示：请确认账号类型",
+            listOf(
+                "当前账号是无翼账号\n关闭全部金人拾取功能",
+                "当前账号不是无翼账号\n允许拾取金人"
+            )
+        ) { which ->
+            if (which == 0) {
+                OverlaySettings.winglessAccount = true
+                OverlaySettings.autoGestureWing = false
+            } else {
+                OverlaySettings.winglessAccount = false
+            }
+            OverlaySettings.notifyChanged()
+            OverlaySettings.saveAsync(context)
+            AppLogger.i("FloatMenuView", "无翼账号确认 -> ${OverlaySettings.winglessAccount}")
+            rebuildSettingsContent()
+        }
+    }
+
+    private fun rebuildSettingsContent() {
+        val inner = settingsInner ?: return
+        inner.removeAllViews()
+        buildSettingsContent(inner)
+        measureSettingsScroll()
     }
 
     private fun attachHeaderDrag(view: View, params: WindowManager.LayoutParams) {
@@ -409,7 +505,7 @@ class FloatMenuView(private val context: Context) {
         inner.addView(buildEngineRow())
 
         inner.addView(TextView(context).apply {
-            text = "自动手势（无障碍）"
+            text = "自动动作（主面板开启手势注入后生效）"
             setTextColor(Theme.TEXT_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 2f))
@@ -417,47 +513,51 @@ class FloatMenuView(private val context: Context) {
 
         inner.addView(UiKit.buildToggleRow(
             context = context,
-            title = "启用手势注入",
-            compact = true,
-            getter = { OverlaySettings.autoGestureEnabled },
-            onChanged = {
-                OverlaySettings.autoGestureEnabled = it
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(context)
-            }
-        ))
-
-        inner.addView(UiKit.buildToggleRow(
-            context = context,
-            title = "自动点击：蜡烛",
+            title = "自动点火：蜡烛",
             compact = true,
             getter = { OverlaySettings.autoGestureCandle },
-            onChanged = {
-                OverlaySettings.autoGestureCandle = it
+            onChanged = { checked ->
+                OverlaySettings.autoGestureCandle = checked
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
             }
         ))
 
-        inner.addView(UiKit.buildToggleRow(
-            context = context,
-            title = "自动点击：金人",
-            compact = true,
-            getter = { OverlaySettings.autoGestureWing },
-            onChanged = {
-                OverlaySettings.autoGestureWing = it
-                OverlaySettings.notifyChanged()
-                OverlaySettings.saveAsync(context)
-            }
-        ))
+        if (!OverlaySettings.winglessAccount) {
+            inner.addView(UiKit.buildToggleRow(
+                context = context,
+                title = "自动拾取：金人（自动光翼）",
+                compact = true,
+                getter = { OverlaySettings.autoGestureWing },
+                onChanged = { checked ->
+                    if (checked) {
+                        OverlaySettings.autoGestureWing = true
+                        OverlaySettings.notifyChanged()
+                        OverlaySettings.saveAsync(context)
+                        askWingless()
+                    } else {
+                        OverlaySettings.autoGestureWing = false
+                        OverlaySettings.notifyChanged()
+                        OverlaySettings.saveAsync(context)
+                    }
+                }
+            ))
+        } else {
+            inner.addView(TextView(context).apply {
+                text = "无翼账号：金人拾取已禁用"
+                setTextColor(Theme.WARNING)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, UiKit.dp(context, 7f), 0, UiKit.dp(context, 7f))
+            })
+        }
 
         inner.addView(UiKit.buildToggleRow(
             context = context,
-            title = "自动点击：大花",
+            title = "自动拾取：大花",
             compact = true,
             getter = { OverlaySettings.autoGestureFlower },
-            onChanged = {
-                OverlaySettings.autoGestureFlower = it
+            onChanged = { checked ->
+                OverlaySettings.autoGestureFlower = checked
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
             }
@@ -465,15 +565,30 @@ class FloatMenuView(private val context: Context) {
 
         inner.addView(UiKit.buildToggleRow(
             context = context,
-            title = "自动点击：染料蝴蝶",
+            title = "自动拾取：染料蝴蝶",
             compact = true,
             getter = { OverlaySettings.autoGestureDye },
-            onChanged = {
-                OverlaySettings.autoGestureDye = it
+            onChanged = { checked ->
+                OverlaySettings.autoGestureDye = checked
                 OverlaySettings.notifyChanged()
                 OverlaySettings.saveAsync(context)
             }
         ))
+
+        inner.addView(TextView(context).apply {
+            text = "切换了账号？关闭金人拾取并重新确认"
+            setTextColor(Theme.WARNING)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 8f))
+            setOnClickListener {
+                OverlaySettings.autoGestureWing = false
+                OverlaySettings.winglessAccount = false
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+                rebuildSettingsContent()
+                askWingless()
+            }
+        })
 
         inner.addView(UiKit.buildToggleRow(
             context = context,
@@ -671,6 +786,7 @@ class FloatMenuView(private val context: Context) {
 
     fun detach() {
         AppLogger.i("FloatMenuView", "detach 悬浮窗")
+        StarChartAutoLight.stop()
         root?.let { runCatching { wm.removeView(it) } }
         root = null
         ball = null
@@ -679,5 +795,6 @@ class FloatMenuView(private val context: Context) {
         settingsScroll = null
         settingsInner = null
         captureBtn = null
+        starBtn = null
     }
 }

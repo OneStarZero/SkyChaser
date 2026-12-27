@@ -247,7 +247,7 @@ class SkyChaserService : Service() {
                                     mainObject = mainObj
                                 )
                             )
-                            AutoGestureController.handle(this@SkyChaserService, tracked)
+                            AutoGestureController.handle(this@SkyChaserService, raw)
                         }
                     }
                 } catch (t: Throwable) {
