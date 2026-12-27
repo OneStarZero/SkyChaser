@@ -26,7 +26,7 @@ object StarChartAutoLight {
 
     // 手势节奏
     private const val TAP_DURATION_MS = 360L
-    private const val OPEN_FRIEND_WAIT_MS = 7000L
+    private const val OPEN_FRIEND_WAIT_MS = 5000L
     private const val FIRE_TAP_WAIT_MS = 2000L
     private const val EXIT_WAIT_MS = 1000L
     private const val PAGE_CLICK_DELAY_MS = 500L

@@ -17,7 +17,7 @@ object AutoGestureController {
     private const val TAG = "AutoGesture"
 
     // 全部手势节奏放慢 10 倍；要恢复/微调只改这里
-    private const val SLOW_FACTOR = 2L
+    private const val SLOW_FACTOR = 1L
 
     private const val TAP_COOLDOWN_MS = 1000L * SLOW_FACTOR
     private const val SAME_TARGET_RADIUS = 120f
