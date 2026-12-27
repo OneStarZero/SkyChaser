@@ -3,6 +3,7 @@ package com.sky.chaser.capture
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
+import android.os.SystemClock
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.nativebridge.NcnnBridge
@@ -90,6 +91,7 @@ class NcnnDetector(private val context: Context) {
             bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return emptyList()
         }
 
+        val started = SystemClock.elapsedRealtime()
         val raw: FloatArray? = try {
             NcnnBridge.nativeDetect(
                 handle,
@@ -101,7 +103,14 @@ class NcnnDetector(private val context: Context) {
             AppLogger.e(TAG, "detect error: ${t.message}")
             null
         }
-        if (raw == null || raw.size < 6) return emptyList()
+        val cost = SystemClock.elapsedRealtime() - started
+
+        if (raw == null) {
+            if (frameIndex < 10 || frameIndex % 30 == 0L) {
+                AppLogger.e(TAG, "frame=$frameIndex nativeDetect=null cost=${cost}ms")
+            }
+            return emptyList()
+        }
 
         val w = src.width.toFloat()
         val h = src.height.toFloat()
@@ -135,6 +144,13 @@ class NcnnDetector(private val context: Context) {
                     centerX = rect.centerX(),
                     centerY = rect.centerY()
                 )
+            )
+        }
+
+        if (frameIndex < 10 || frameIndex % 30 == 0L) {
+            AppLogger.i(
+                TAG,
+                "frame=$frameIndex ncnn=${out.size} raw=${raw.size / 6} cost=${cost}ms"
             )
         }
 
