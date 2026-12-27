@@ -33,14 +33,14 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
 
-    buildFeatures {
-        buildConfig = true
+        ndk {
+            // 保持单 ABI，不拆 APK
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
-    // 允许 aapt 压缩模型资源以减小 APK
-    // TFLiteDetector 和 NcnnDetector 都通过流读取 assets，压缩后仍可正常加载
-    androidResources {
-        noCompress.clear()
+    buildFeatures {
+        buildConfig = true
     }
 
     packaging {
@@ -98,13 +98,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
-        freeCompilerArgs += listOf(
-            "-Xno-param-assertions",
-            "-Xno-call-assertions",
-            "-Xno-receiver-assertions"
-        )
     }
 }
 
