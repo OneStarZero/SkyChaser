@@ -18,14 +18,6 @@ android {
     namespace = "com.sky.chaser"
     compileSdk = 34
 
-    ndkVersion = "26.1.10909125"
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
-    }
-
     defaultConfig {
         applicationId = "com.sky.chaser"
         minSdk = 28
@@ -34,8 +26,12 @@ android {
         versionName = appVersionName
 
         ndk {
-            // 保持单 ABI，不拆 APK
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_shared")
+            }
         }
     }
 
@@ -43,19 +39,20 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += listOf("tflite", "onnx", "param", "bin")
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     packaging {
         jniLibs {
-            // 压缩 .so，进一步减小 APK 体积
-            useLegacyPackaging = true
-        }
-        resources {
-            excludes += setOf(
-                "META-INF/{AL2.0,LGPL2.1}",
-                "META-INF/*.kotlin_module",
-                "META-INF/*.kotlin_metadata",
-                "META-INF/*.kotlin_builtins",
-                "META-INF/*.version"
-            )
+            useLegacyPackaging = false
         }
     }
 
@@ -71,19 +68,10 @@ android {
         }
     }
 
-    lint {
-        checkReleaseBuilds = false
-        abortOnError = false
-        disable += "ExpiredTargetSdkVersion"
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            isCrunchPngs = true
-            isDebuggable = false
-            isJniDebuggable = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -98,7 +86,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
     kotlinOptions {
         jvmTarget = "17"
     }
@@ -106,4 +93,5 @@ android {
 
 dependencies {
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
 }

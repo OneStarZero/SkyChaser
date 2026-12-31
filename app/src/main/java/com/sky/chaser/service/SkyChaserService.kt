@@ -10,65 +10,42 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
-import android.view.Choreographer
 import com.sky.chaser.capture.CaptureFrame
+import com.sky.chaser.capture.ClassConfig
+import com.sky.chaser.capture.Detector
 import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.capture.NcnnDetector
+import com.sky.chaser.capture.OnnxDetector
 import com.sky.chaser.capture.ScreenCaptureManager
 import com.sky.chaser.capture.SimpleTracker
 import com.sky.chaser.capture.TfliteDetector
 import com.sky.chaser.core.AppLogger
-import com.sky.chaser.core.Engine
-import com.sky.chaser.core.FpsOverlayView
+import com.sky.chaser.core.ModelRegistry
 import com.sky.chaser.core.OverlaySettings
-import com.sky.chaser.gesture.AutoGestureController
-import com.sky.chaser.gesture.StarChartAutoLight
 import com.sky.chaser.overlay.OverlayController
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class SkyChaserService : Service() {
 
     private var overlay: OverlayController? = null
-    private var fpsOverlay: FpsOverlayView? = null
-    @Volatile private var capture: ScreenCaptureManager? = null
+    private var capture: ScreenCaptureManager? = null
     private val tracker = SimpleTracker()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val detectExecutor = Executors.newSingleThreadExecutor()
-    private val choreographer = Choreographer.getInstance()
 
-    @Volatile private var tfliteCreated = false
-    private val tfliteDetector by lazy {
-        val d = TfliteDetector(this)
-        tfliteCreated = true
-        d
-    }
-
-    @Volatile private var ncnnCreated = false
-    private val ncnnDetector: NcnnDetector by lazy {
-        val d = NcnnDetector(this)
-        ncnnCreated = true
-        d
-    }
+    private var activeDetector: Detector? = null
+    private var currentModelId: String = ""
 
     private val pendingFrame = AtomicReference<CaptureFrame?>(null)
     private val detecting = AtomicBoolean(false)
-    private val processedFrames = AtomicLong(0L)
 
-    @Volatile private var active = false
+    private var active = false
     private var resultCode = 0
     private var resultData: Intent? = null
     private var lastScaleApplied = 0.4f
     private var tickerRunning = false
-    private var detectErrorCount = 0
-
-    private var lastFpsTime = 0L
-    private var lastCapCount = 0L
-    private var lastDetCount = 0L
 
     private val settingsListener: () -> Unit = {
         val newScale = OverlaySettings.captureScale
@@ -76,62 +53,52 @@ class SkyChaserService : Service() {
             lastScaleApplied = newScale
             capture?.requestScaleUpdate(newScale)
         }
+        if (OverlaySettings.activeModelId != currentModelId) {
+            val wasActive = active
+            if (wasActive) disableCaptureInternal()
+            buildDetectorForCurrentModel()
+            if (wasActive && OverlaySettings.drawMaster) {
+                enableCaptureInternal()
+            }
+        }
     }
 
-    private val frameCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
+    private val ticker = object : Runnable {
+        override fun run() {
             if (!tickerRunning) return
-
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastFpsTime >= 500L) {
-                val cap = capture?.capturedFrameCount ?: 0L
-                val det = processedFrames.get()
-                if (lastFpsTime != 0L) {
-                    val dt = (now - lastFpsTime).toFloat().coerceAtLeast(1f)
-                    val capFps = if (active) (cap - lastCapCount) * 1000f / dt else 0f
-                    val detFps = if (active) (det - lastDetCount) * 1000f / dt else 0f
-                    fpsOverlay?.update(capFps, detFps)
-                }
-                lastFpsTime = now
-                lastCapCount = cap
-                lastDetCount = det
-            }
-
             if (active && OverlaySettings.drawMaster) {
-                val nowMs = System.currentTimeMillis()
-                val predicted = tracker.predict(nowMs)
+                val predicted = tracker.predict(System.currentTimeMillis())
                 if (predicted.isNotEmpty()) {
                     val main = predicted.maxByOrNull { it.confidence }
                     overlay?.submitResult(
                         DetectionResult(
                             frameIndex = 0L,
-                            timestampMs = nowMs,
+                            timestampMs = System.currentTimeMillis(),
                             objects = predicted,
                             mainObject = main
                         )
                     )
                 }
             }
-            choreographer.postFrameCallback(this)
+            mainHandler.postDelayed(this, 33L)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
         AppLogger.init(applicationContext)
         AppLogger.i("SkyChaserService", "onCreate")
         OverlaySettings.init(this)
+        ModelRegistry.load(this, force = true)
         lastScaleApplied = OverlaySettings.captureScale
         OverlaySettings.addListener(settingsListener)
 
         createChannel()
         startForeground(NOTI_ID, buildNoti())
         overlay = OverlayController(this).also { it.attach() }
-        fpsOverlay = FpsOverlayView(this).also { it.attach() }
 
         tickerRunning = true
-        choreographer.postFrameCallback(frameCallback)
+        mainHandler.post(ticker)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -153,7 +120,11 @@ class SkyChaserService : Service() {
                     }
                 }
                 ACTION_STOP -> {
-                    stopSelfInternal()
+                    disableCaptureInternal()
+                    OverlaySettings.removeListener(settingsListener)
+                    overlay?.detach()
+                    overlay = null
+                    stopSelf()
                     return START_NOT_STICKY
                 }
             }
@@ -163,108 +134,97 @@ class SkyChaserService : Service() {
         return START_STICKY
     }
 
-    private fun stopSelfInternal() {
-        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
-        disableCaptureInternal()
-        OverlaySettings.removeListener(settingsListener)
-        overlay?.detach()
-        overlay = null
-        stopSelf()
+    private fun buildDetectorForCurrentModel() {
+        ModelRegistry.load(this, force = true)
+        val spec = ModelRegistry.findById(OverlaySettings.activeModelId) ?: ModelRegistry.default()
+        if (spec == null) {
+            activeDetector?.release()
+            activeDetector = null
+            currentModelId = ""
+            AppLogger.w("SkyChaserService", "没有可用模型")
+            return
+        }
+        if (spec.id == currentModelId && activeDetector != null) return
+        activeDetector?.release()
+        ClassConfig.loadForModel(spec.classNames)
+        activeDetector = when (spec.format) {
+            "tflite" -> TfliteDetector(this, spec)
+            "ncnn" -> NcnnDetector(this, spec)
+            "onnx" -> OnnxDetector(this, spec)
+            else -> null
+        }
+        currentModelId = spec.id
+        AppLogger.i("SkyChaserService", "当前模型 -> ${spec.id} (${spec.format})")
     }
 
     private fun enableCaptureInternal() {
         if (active) {
-            overlay?.updateCaptureState(true, "采集: 运行中 · ${OverlaySettings.engine.label}")
+            overlay?.updateCaptureState(true, "采集: 运行中")
             return
+        }
+        if (OverlaySettings.activeModelId.isBlank() || activeDetector == null) {
+            buildDetectorForCurrentModel()
+            if (activeDetector == null) {
+                overlay?.updateCaptureState(false, "请先选择模型")
+                return
+            }
         }
         val c = resultCode
         val d = resultData
         if (c == 0 || d == null) {
             overlay?.updateCaptureState(false, "需先在主界面授权屏幕捕获")
+            AppLogger.w("SkyChaserService", "enableCapture 缺少授权数据")
             return
         }
         try {
             lastScaleApplied = OverlaySettings.captureScale
-            detectErrorCount = 0
-            pendingFrame.getAndSet(null)?.let { frame ->
-                runCatching { frame.bitmap.recycle() }
-            }
-
             val mgr = ScreenCaptureManager(
                 context = this,
                 onFrame = { frame -> onFrame(frame) },
                 onInterrupted = { msg ->
                     AppLogger.w("SkyChaserService", msg)
                     active = false
-                    mainHandler.post {
-                        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
-                        val mgrRef = capture
-                        pendingFrame.getAndSet(null)?.let { mgrRef?.releaseFrameBitmap(it.bitmap) }
-                        capture = null
-                        runCatching { mgrRef?.stop() }
-                        tracker.clear()
-                        overlay?.clearObjects()
-                        overlay?.updateCaptureState(false, msg)
-                        lastFpsTime = 0L
-                        fpsOverlay?.update(0f, 0f)
-                    }
+                    pendingFrame.getAndSet(null)?.let { capture?.releaseFrameBitmap(it.bitmap) }
+                    runCatching { capture?.stop() }
+                    capture = null
+                    tracker.clear()
+                    overlay?.clearObjects()
+                    overlay?.updateCaptureState(false, msg)
                 }
             )
-            mgr.demandDriven = true
             if (!mgr.start(c, d)) {
                 overlay?.updateCaptureState(false, "启动采集失败")
+                AppLogger.e("SkyChaserService", "启动采集失败")
                 return
             }
             capture = mgr
             active = true
-            resetFpsCounters()
-            AutoGestureController.reset()
-            mgr.requestFrame()
-            overlay?.updateCaptureState(true, "采集: 运行中 · ${OverlaySettings.engine.label}")
-            AppLogger.i("SkyChaserService", "采集已启动，引擎=${OverlaySettings.engine.label}")
+            overlay?.updateCaptureState(true, "采集: 运行中")
+            AppLogger.i("SkyChaserService", "采集已启动")
         } catch (t: Throwable) {
             overlay?.updateCaptureState(false, "启动采集异常")
             AppLogger.e("SkyChaserService", "启动采集异常", t)
         }
     }
 
-    private fun resetFpsCounters() {
-        val now = SystemClock.elapsedRealtime()
-        lastFpsTime = now
-        lastCapCount = capture?.capturedFrameCount ?: 0L
-        lastDetCount = processedFrames.get()
-    }
-
     private fun disableCaptureInternal() {
-        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
         active = false
-        val mgr = capture
-        pendingFrame.getAndSet(null)?.let { mgr?.releaseFrameBitmap(it.bitmap) }
+        pendingFrame.getAndSet(null)?.let { capture?.releaseFrameBitmap(it.bitmap) }
+        runCatching { capture?.stop() }
         capture = null
-        runCatching { mgr?.stop() }
         tracker.clear()
         overlay?.updateCaptureState(false, "采集: 已关闭")
         overlay?.clearObjects()
-        lastFpsTime = 0L
-        lastCapCount = 0L
-        lastDetCount = processedFrames.get()
-        fpsOverlay?.update(0f, 0f)
         AppLogger.i("SkyChaserService", "采集已关闭")
     }
 
     private fun onFrame(frame: CaptureFrame) {
         if (!OverlaySettings.drawMaster || !active) {
-            val mgr = capture
-            if (mgr != null) mgr.releaseFrameBitmap(frame.bitmap) else runCatching { frame.bitmap.recycle() }
+            capture?.releaseFrameBitmap(frame.bitmap)
             return
         }
-
         val old = pendingFrame.getAndSet(frame)
-        if (old != null) {
-            val mgr = capture
-            if (mgr != null) mgr.releaseFrameBitmap(old.bitmap) else runCatching { old.bitmap.recycle() }
-        }
-
+        if (old != null) capture?.releaseFrameBitmap(old.bitmap)
         if (detecting.compareAndSet(false, true)) {
             detectExecutor.execute { drainFrames() }
         }
@@ -274,21 +234,13 @@ class SkyChaserService : Service() {
         try {
             while (true) {
                 val frame = pendingFrame.getAndSet(null) ?: break
-                val mgr = capture
                 if (!active || !OverlaySettings.drawMaster) {
-                    if (mgr != null) mgr.releaseFrameBitmap(frame.bitmap) else runCatching { frame.bitmap.recycle() }
+                    capture?.releaseFrameBitmap(frame.bitmap)
                     break
                 }
-
-                mgr?.requestFrame()
-
                 try {
-                    val raw = when (OverlaySettings.engine) {
-                        Engine.TFLITE -> tfliteDetector.detect(frame.bitmap, frame.frameIndex)
-                        Engine.NCNN -> ncnnDetector.detect(frame.bitmap, frame.frameIndex)
-                    }
-                    detectErrorCount = 0
-                    processedFrames.incrementAndGet()
+                    val det = activeDetector
+                    val raw = det?.detect(frame.bitmap, frame.frameIndex) ?: emptyList()
                     val tracked = tracker.update(raw, frame.timestampMs)
                     val mainObj = tracked.maxByOrNull { it.confidence }
                     mainHandler.post {
@@ -301,67 +253,33 @@ class SkyChaserService : Service() {
                                     mainObject = mainObj
                                 )
                             )
-                            if (StarChartAutoLight.isRunning()) {
-                                StarChartAutoLight.onDetection(raw)
-                            } else {
-                                AutoGestureController.handle(this@SkyChaserService, raw)
-                            }
                         }
                     }
                 } catch (t: Throwable) {
-                    detectErrorCount++
-                    if (detectErrorCount <= 3) {
-                        AppLogger.e("SkyChaserService", "drainFrames 检测异常", t)
-                    }
-                    if (detectErrorCount == 3) {
-                        mainHandler.post {
-                            if (active) {
-                                disableCaptureInternal()
-                                overlay?.updateCaptureState(false, "检测初始化失败，请查看日志")
-                            }
-                        }
-                    }
+                    AppLogger.e("SkyChaserService", "drainFrames 检测异常", t)
                 } finally {
-                    if (mgr != null) mgr.releaseFrameBitmap(frame.bitmap) else runCatching { frame.bitmap.recycle() }
+                    capture?.releaseFrameBitmap(frame.bitmap)
                 }
             }
         } finally {
             detecting.set(false)
-            if (active && OverlaySettings.drawMaster) {
-                if (pendingFrame.get() != null) {
-                    if (detecting.compareAndSet(false, true)) {
-                        detectExecutor.execute { drainFrames() }
-                    }
-                } else {
-                    capture?.requestFrame()
-                }
+            if (pendingFrame.get() != null && detecting.compareAndSet(false, true)) {
+                detectExecutor.execute { drainFrames() }
             }
         }
     }
 
     override fun onDestroy() {
         AppLogger.i("SkyChaserService", "onDestroy")
-        if (instance === this) instance = null
-        if (StarChartAutoLight.isRunning()) StarChartAutoLight.stop()
         tickerRunning = false
-        choreographer.removeFrameCallback(frameCallback)
-        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.removeCallbacks(ticker)
         OverlaySettings.removeListener(settingsListener)
         disableCaptureInternal()
+        activeDetector?.release()
+        activeDetector = null
         overlay?.detach()
         overlay = null
-        fpsOverlay?.detach()
-        fpsOverlay = null
-
-        detecting.set(false)
         detectExecutor.shutdownNow()
-        try {
-            detectExecutor.awaitTermination(2, TimeUnit.SECONDS)
-        } catch (_: InterruptedException) {
-        }
-        if (tfliteCreated) runCatching { tfliteDetector.close() }
-        if (ncnnCreated) runCatching { ncnnDetector.close() }
-
         super.onDestroy()
     }
 
@@ -399,23 +317,9 @@ class SkyChaserService : Service() {
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
 
-        @Volatile
-        private var instance: SkyChaserService? = null
-
-        private fun startService(c: Context, i: Intent) {
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    c.startForegroundService(i)
-                } else {
-                    c.startService(i)
-                }
-            }.onFailure {
-                AppLogger.e("SkyChaserService", "startService 失败: ${it.message}")
-            }
-        }
-
         fun start(c: Context) {
-            startService(c, Intent(c, SkyChaserService::class.java))
+            val i = Intent(c, SkyChaserService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
         }
 
         fun sendResult(c: Context, code: Int, data: Intent) {
@@ -424,53 +328,20 @@ class SkyChaserService : Service() {
                 putExtra(EXTRA_CODE, code)
                 putExtra(EXTRA_DATA, data)
             }
-            startService(c, i)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
         }
 
         fun enableCapture(c: Context) {
-            val svc = instance
-            if (svc != null) {
-                svc.mainHandler.post {
-                    if (instance === svc) svc.enableCaptureInternal()
-                }
-                return
-            }
-            startService(c, Intent(c, SkyChaserService::class.java).apply { action = ACTION_ENABLE })
+            val i = Intent(c, SkyChaserService::class.java).apply { action = ACTION_ENABLE }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i) else c.startService(i)
         }
 
         fun disableCapture(c: Context) {
-            val svc = instance
-            if (svc != null) {
-                svc.mainHandler.post {
-                    if (instance === svc) svc.disableCaptureInternal()
-                }
-                return
-            }
-            runCatching {
-                c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_DISABLE })
-            }
+            c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_DISABLE })
         }
 
         fun stopService(c: Context) {
-            val svc = instance
-            if (svc != null) {
-                svc.mainHandler.post {
-                    if (instance === svc) svc.stopSelfInternal()
-                }
-                return
-            }
-            runCatching {
-                c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_STOP })
-            }
-        }
-
-        fun isCaptureActive(): Boolean = instance?.active == true
-
-        fun setAutoFireUiHidden(c: Context, hidden: Boolean) {
-            val svc = instance ?: return
-            svc.mainHandler.post {
-                svc.overlay?.setUiHidden(hidden)
-            }
+            c.startService(Intent(c, SkyChaserService::class.java).apply { action = ACTION_STOP })
         }
     }
 }

@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 object ModelAssets {
 
-    private const val PREFIX = "OneStar_YOLOv8n_SkyFurryChase_"
+    private const val PREFIX = "YOLOv8n_"
     private const val TFLITE_EXT = ".tflite"
     private const val PARAM_EXT = ".param"
     private const val BIN_EXT = ".bin"

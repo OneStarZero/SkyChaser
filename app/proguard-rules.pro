@@ -22,3 +22,6 @@
 # 不打印无关警告
 -dontwarn java.lang.invoke.**
 -dontwarn org.jetbrains.annotations.**
+-keep class com.sky.chaser.nativebridge.** { *; }
+-keep class ai.onnxruntime.** { *; }
+-keep class org.tensorflow.lite.** { *; }

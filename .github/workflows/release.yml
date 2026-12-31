@@ -18,7 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Checkout Source
@@ -50,7 +50,6 @@ jobs:
             N=$(grep -oP "rootProject\.name\s*=\s*['\"]\K[^'\"]+" settings.gradle | head -1 || true)
             [ -n "$N" ] && PROJECT_NAME="$N"
           fi
-
           MAJOR=0; MINOR=0; PATCH=0; SUFFIX=""; CODE=1
           if [ -f version.properties ]; then
             while IFS='=' read -r k v; do
@@ -63,27 +62,21 @@ jobs:
               esac
             done < version.properties
           fi
-
-          # 去掉可能存在的空白/回车
           MAJOR=$(printf '%s' "$MAJOR" | tr -d '[:space:]')
           MINOR=$(printf '%s' "$MINOR" | tr -d '[:space:]')
           PATCH=$(printf '%s' "$PATCH" | tr -d '[:space:]')
           SUFFIX=$(printf '%s' "$SUFFIX" | tr -d '[:space:]')
           CODE=$(printf '%s' "$CODE" | tr -d '[:space:]')
-
           VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}${SUFFIX}"
-
           CREATE_RELEASE="false"
           if [ -z "$SUFFIX" ]; then
             CREATE_RELEASE="true"
           fi
-
           echo "project=${PROJECT_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
           echo "suffix=${SUFFIX}" >> "$GITHUB_OUTPUT"
           echo "create_release=${CREATE_RELEASE}" >> "$GITHUB_OUTPUT"
-          echo "version_name=${VERSION_NAME} suffix=[${SUFFIX}] create_release=${CREATE_RELEASE}"
 
       - name: Decode Keystore
         shell: bash
@@ -98,6 +91,14 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           ls -lh "$RUNNER_TEMP/release.keystore"
 
+      - name: Prepare Build Copy
+        shell: bash
+        run: |
+          set -e
+          rm -rf .build_tmp
+          mkdir -p .build_tmp
+          tar -C . --exclude='.git' --exclude='.gradle' --exclude='build' --exclude='app/build' --exclude='.build_tmp' --exclude='out' --exclude='out_apks' -cf - . | tar -C .build_tmp -xf -
+
       - name: Install NDK
         shell: bash
         run: |
@@ -107,61 +108,103 @@ jobs:
           (yes || true) | "$SDKM" "ndk;26.1.10909125" > /dev/null
           ls -d "$SDK/ndk/26.1.10909125"
 
-      - name: Build ncnn from source
+      - name: Build ncnn for arm64-v8a and armeabi-v7a
         shell: bash
         run: |
           set -e
           NDK_DIR="${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk/26.1.10909125}"
           cd "$RUNNER_TEMP"
-          rm -rf ncnn-src ncnn-build ncnn-install
+          rm -rf ncnn-src
           git clone --depth 1 https://github.com/Tencent/ncnn.git ncnn-src
 
-          cmake -S ncnn-src -B ncnn-build \
-            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-28 \
-            -DANDROID_STL=c++_shared \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DNCNN_VULKAN=OFF \
-            -DNCNN_BUILD_TOOLS=OFF \
-            -DNCNN_BUILD_EXAMPLES=OFF \
-            -DNCNN_BUILD_BENCHMARK=OFF \
-            -DNCNN_BUILD_TESTS=OFF \
-            -DNCNN_PYTHON=OFF \
-            -DNCNN_OPENMP=ON \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
+          mkdir -p "$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn/include"
 
-          cmake --build ncnn-build --parallel
-          cmake --install ncnn-build
+          for ABI in arm64-v8a armeabi-v7a; do
+            BDIR="ncnn-build-${ABI}"
+            IDIR="ncnn-install-${ABI}"
+            rm -rf "$BDIR" "$IDIR"
+            cmake -S ncnn-src -B "$BDIR" \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ABI" \
+              -DANDROID_PLATFORM=android-28 \
+              -DANDROID_STL=c++_shared \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DNCNN_VULKAN=OFF \
+              -DNCNN_BUILD_TOOLS=OFF \
+              -DNCNN_BUILD_EXAMPLES=OFF \
+              -DNCNN_BUILD_BENCHMARK=OFF \
+              -DNCNN_BUILD_TESTS=OFF \
+              -DNCNN_PYTHON=OFF \
+              -DNCNN_OPENMP=OFF \
+              -DNCNN_SHARED_LIB=OFF \
+              -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/$IDIR"
+            cmake --build "$BDIR" --parallel
+            cmake --install "$BDIR"
 
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include"
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib"
-          cp -r "$RUNNER_TEMP/ncnn-install/include/ncnn" \
-            "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include/"
-          cp "$RUNNER_TEMP/ncnn-install/lib/libncnn.a" \
-            "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib/"
+            DST="$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn/$ABI"
+            mkdir -p "$DST/lib"
+            cp -r "$RUNNER_TEMP/$IDIR/include/ncnn" \
+              "$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn/include/"
+            cp "$RUNNER_TEMP/$IDIR/lib/libncnn.a" "$DST/lib/"
+            ls -lh "$DST/lib/libncnn.a"
+          done
 
-          ls -lh "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/lib/libncnn.a"
-          ls "$GITHUB_WORKSPACE/app/src/main/cpp/ncnn/arm64-v8a/include/ncnn" | head
+          ls -R "$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn" | head -60
 
-      - name: Bundle libomp and libc++_shared
+      - name: Inject compression and signing config
         shell: bash
+        working-directory: .build_tmp
         run: |
           set -e
-          NDK_DIR="${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk/26.1.10909125}"
-          OMP=$(find "$NDK_DIR" -name 'libomp.so' 2>/dev/null | grep -a 'aarch64' | head -n 1 || true)
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
-          cp "$OMP" "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libomp.so"
-
-          CXX=$(find "$NDK_DIR" -name 'libc++_shared.so' 2>/dev/null | grep -a 'aarch64' | head -n 1 || true)
-          if [ -n "$CXX" ]; then
-            cp "$CXX" "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libc++_shared.so"
+          GRADLE_FILE=""
+          if [ -f app/build.gradle.kts ]; then
+            GRADLE_FILE="app/build.gradle.kts"
+          elif [ -f app/build.gradle ]; then
+            GRADLE_FILE="app/build.gradle"
+          else
+            echo "No app/build.gradle found"
+            exit 1
           fi
-
-          ls -lh "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/"
+          sed -i -E 's/isMinifyEnabled[[:space:]]*=[[:space:]]*(true|false)/isMinifyEnabled = true/g' "$GRADLE_FILE"
+          sed -i -E 's/isShrinkResources[[:space:]]*=[[:space:]]*(true|false)/isShrinkResources = true/g' "$GRADLE_FILE"
+          if ! grep -q "lint {" "$GRADLE_FILE"; then
+            sed -i '0,/android {/s//android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' "$GRADLE_FILE"
+          fi
+          if ! grep -q "packaging {" "$GRADLE_FILE"; then
+            sed -i '0,/android {/s//android {\n    packaging {\n        resources {\n            excludes += setOf(\n                "META-INF\/*.version", "META-INF\/*.md", "META-INF\/*.txt", "META-INF\/*.properties",\n                "META-INF\/AL2.0", "META-INF\/LGPL2.1", "META-INF\/LICENSE*", "META-INF\/NOTICE*",\n                "kotlin-tooling-metadata.json", "**\/*.kotlin_module", "**\/*.kotlin_metadata",\n                "**\/*.kotlin_builtins", "**\/DebugProbesKt.bin", "**\/*.map"\n            )\n        }\n    }/' "$GRADLE_FILE"
+          fi
+          cat >> app/proguard-rules.pro <<'PROGUARD'
+          -assumenosideeffects class android.util.Log {
+              public static *** d(...);
+              public static *** v(...);
+              public static *** i(...);
+              public static *** w(...);
+              public static *** e(...);
+          }
+          -keep class com.sky.chaser.nativebridge.** { *; }
+          -keep class org.tensorflow.lite.** { *; }
+          -keep class ai.onnxruntime.** { *; }
+          -allowaccessmodification
+          -optimizationpasses 5
+          -ignorewarnings
+          -dontwarn **
+          -repackageclasses 'o'
+          PROGUARD
+          cat >> gradle.properties <<'PROPS'
+          android.enableR8.fullMode=true
+          android.nonTransitiveRClass=true
+          android.useAndroidX=true
+          android.enableJetifier=false
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          org.gradle.configuration-cache=true
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          kotlin.compiler.execution.strategy=in-process
+          PROPS
 
       - name: Build Release APK
         shell: bash
+        working-directory: .build_tmp
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -170,7 +213,6 @@ jobs:
           set -e
           chmod +x gradlew
           sed -i '1s|^#!.*|#!/usr/bin/env bash|' gradlew
-
           ./gradlew :app:assembleRelease \
             --no-daemon \
             --stacktrace \
@@ -190,16 +232,13 @@ jobs:
           PROJECT="${{ steps.meta.outputs.project }}"
           VERSION="${{ steps.meta.outputs.version }}"
           mkdir -p out_apks
-
-          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          APK=$(find .build_tmp/app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
           [ -z "$APK" ] && { echo "No APK produced"; exit 1; }
           cp "$APK" "out_apks/${PROJECT}-${VERSION}.apk"
-
-          MAPPING="app/build/outputs/mapping/release/mapping.txt"
+          MAPPING=".build_tmp/app/build/outputs/mapping/release/mapping.txt"
           if [ -f "$MAPPING" ]; then
             cp "$MAPPING" "out_apks/${PROJECT}-${VERSION}-mapping.txt"
           fi
-
           ls -lh out_apks
 
       - name: Upload APK Artifact
@@ -228,13 +267,13 @@ jobs:
           set -e
           TAG="${GITHUB_REF_NAME}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --title "${PROJECT} ${TAG}" \
-              --generate-notes
+            gh release create "$TAG" --title "${PROJECT} ${TAG}" --generate-notes
           fi
           gh release upload "$TAG" out_apks/*.apk --clobber
 
       - name: Cleanup
         if: always()
         shell: bash
-        run: rm -f "$RUNNER_TEMP/release.keystore"
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore"
+          rm -rf .build_tmp
