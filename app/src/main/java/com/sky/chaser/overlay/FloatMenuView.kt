@@ -43,6 +43,10 @@ class FloatMenuView(private val context: Context) {
     private var baseX = 16
     private var baseY = 96
 
+    private var stopBtn: TextView? = null
+    private var autoFireMode = false
+    var onStopAutoFire: (() -> Unit)? = null
+
     fun attach() {
         if (root != null) return
         AppLogger.init(context)
@@ -576,6 +580,34 @@ class FloatMenuView(private val context: Context) {
             }
         ))
 
+        // ===== 自动手势开关（新增，不需要可整段删除）=====
+        inner.addView(TextView(context).apply {
+            text = "自动手势"
+            setTextColor(Theme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 2f))
+        })
+        fun autoToggle(title: String, get: () -> Boolean, set: (Boolean) -> Unit) {
+            inner.addView(UiKit.buildToggleRow(
+                context = context,
+                title = title,
+                compact = true,
+                getter = get,
+                onChanged = {
+                    set(it)
+                    OverlaySettings.notifyChanged()
+                    OverlaySettings.saveAsync(context)
+                }
+            ))
+        }
+        autoToggle("启用自动手势", { OverlaySettings.autoGestureEnabled }) { OverlaySettings.autoGestureEnabled = it }
+        autoToggle("自动拾取染料", { OverlaySettings.autoGestureDye }) { OverlaySettings.autoGestureDye = it }
+        autoToggle("自动拾取大花", { OverlaySettings.autoGestureFlower }) { OverlaySettings.autoGestureFlower = it }
+        autoToggle("自动点火", { OverlaySettings.autoGestureCandle }) { OverlaySettings.autoGestureCandle = it }
+        autoToggle("自动拾取金人", { OverlaySettings.autoGestureWing }) { OverlaySettings.autoGestureWing = it }
+        autoToggle("无翼账号", { OverlaySettings.winglessAccount }) { OverlaySettings.winglessAccount = it }
+        // ===== 自动手势开关结束 =====
+
         inner.addView(TextView(context).apply {
             text = "类别显示"
             setTextColor(Theme.TEXT_SECONDARY)
@@ -630,6 +662,50 @@ class FloatMenuView(private val context: Context) {
         modelBtn?.text = currentModelText()
     }
 
+    /** 自动送火：隐藏悬浮球和面板，只保留停止按钮 */
+    fun enterAutoFireMode() {
+        val r = root ?: return
+        autoFireMode = true
+        ball?.visibility = View.GONE
+        mainPanel?.visibility = View.GONE
+        settingsPanel?.visibility = View.GONE
+
+        if (stopBtn == null) {
+            val btn = TextView(context).apply {
+                text = "停止"
+                setTextColor(Theme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                gravity = Gravity.CENTER
+                background = UiKit.roundedBg(
+                    Theme.BG_SURFACE,
+                    UiKit.dp(context, Theme.R12).toFloat(),
+                    Theme.SECONDARY_DEEP,
+                    UiKit.dp(context, 1f)
+                )
+                setPadding(
+                    UiKit.dp(context, 14f), UiKit.dp(context, 6f),
+                    UiKit.dp(context, 14f), UiKit.dp(context, 6f)
+                )
+                setOnClickListener { onStopAutoFire?.invoke() }
+            }
+            r.addView(btn, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            lp?.let { attachHeaderDrag(btn, it) }
+            stopBtn = btn
+        }
+        stopBtn?.visibility = View.VISIBLE
+        r.post { constrainWindow(stopBtn) }
+    }
+
+    fun exitAutoFireMode() {
+        autoFireMode = false
+        stopBtn?.visibility = View.GONE
+        ball?.visibility = View.VISIBLE
+        root?.post { constrainWindow(ball) }
+    }
+
     fun detach() {
         AppLogger.i("FloatMenuView", "detach 悬浮窗")
         root?.let { runCatching { wm.removeView(it) } }
@@ -641,5 +717,6 @@ class FloatMenuView(private val context: Context) {
         settingsInner = null
         captureBtn = null
         modelBtn = null
+        stopBtn = null
     }
 }

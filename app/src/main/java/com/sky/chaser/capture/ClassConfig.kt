@@ -37,19 +37,40 @@ object ClassConfig {
 
     fun size(): Int = classes.size
 
+    private fun rawOf(classId: Int): String? = classes.getOrNull(classId)?.rawName
+
     fun isCandleClass(classId: Int): Boolean {
-        val raw = classes.getOrNull(classId)?.rawName ?: return false
+        val raw = rawOf(classId) ?: return false
         return raw.contains("蜡烛") || raw.contains("candle", ignoreCase = true)
     }
 
     fun isWingClass(classId: Int): Boolean {
-        val raw = classes.getOrNull(classId)?.rawName ?: return false
+        val raw = rawOf(classId) ?: return false
         return raw.contains("金人") || raw.contains("光之翼") ||
-                raw.contains("wing", ignoreCase = true)
+            raw.contains("wing", ignoreCase = true)
     }
 
     fun isDyeClass(classId: Int): Boolean {
-        val raw = classes.getOrNull(classId)?.rawName ?: return false
+        val raw = rawOf(classId) ?: return false
         return raw.contains("染料") || raw.contains("dye", ignoreCase = true)
+    }
+
+    /** 普通花：名称含"花"或 flower，但排除染料花（染料花归 isDyeClass） */
+    fun isFlowerClass(classId: Int): Boolean {
+        val raw = rawOf(classId) ?: return false
+        if (isDyeClass(classId)) return false
+        return raw.contains("花") || raw.contains("flower", ignoreCase = true)
+    }
+
+    /** 光之子：兼容 sky_child / dark_child 命名 */
+    fun isChildClass(classId: Int): Boolean {
+        val raw = rawOf(classId) ?: return false
+        return raw.contains("光之子") || raw.contains("child", ignoreCase = true)
+    }
+
+    /** 单类 person 模型。不能只匹配"人"，否则"金人"会被误判 */
+    fun isPersonClass(classId: Int): Boolean {
+        val raw = rawOf(classId) ?: return false
+        return raw.contains("person", ignoreCase = true) || raw.contains("人物")
     }
 }

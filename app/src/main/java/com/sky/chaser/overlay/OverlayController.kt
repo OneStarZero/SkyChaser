@@ -7,6 +7,7 @@ import android.view.WindowManager
 import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
+import com.sky.chaser.gesture.StarChartAutoLight
 import com.sky.chaser.permission.PermissionChecker
 
 class OverlayController(private val context: Context) {
@@ -51,6 +52,7 @@ class OverlayController(private val context: Context) {
 
         if (menu == null) {
             val m = FloatMenuView(context)
+            m.onStopAutoFire = { StarChartAutoLight.stop() }
             runCatching { m.attach() }.onFailure {
                 AppLogger.e("OverlayController", "attach 悬浮菜单失败: ${it.message}")
             }

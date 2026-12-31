@@ -57,20 +57,25 @@ Java_com_sky_chaser_nativebridge_NcnnBridge_detect(JNIEnv* env, jclass, jobject 
 
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) < 0) return env->NewFloatArray(0);
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {
+        LOGD("unsupported bitmap format %d", (int)info.format);
+        return env->NewFloatArray(0);
+    }
+
     void* pixels = nullptr;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) return env->NewFloatArray(0);
 
     const int inputSize = 640;
-    int format = AndroidBitmapInfo_getFormat(&info);
     ncnn::Mat in = ncnn::Mat::from_pixels_resize(
         (const unsigned char*)pixels,
-        format == ANDROID_BITMAP_FORMAT_RGBA_8888 ? ncnn::Mat::PIXEL_RGBA2RGB : ncnn::Mat::PIXEL_RGB,
-        info.width, info.height, inputSize, inputSize
+        ncnn::Mat::PIXEL_RGBA2RGB,
+        (int)info.width, (int)info.height, (int)info.stride,
+        inputSize, inputSize
     );
     AndroidBitmap_unlockPixels(env, bitmap);
 
     const float mean_vals[3] = {0.f, 0.f, 0.f};
-    const float norm_vals[3] = {1/255.f, 1/255.f, 1/255.f};
+    const float norm_vals[3] = {1 / 255.f, 1 / 255.f, 1 / 255.f};
     in.substract_mean_normalize(mean_vals, norm_vals);
 
     const auto& input_names = g_net.input_names();
@@ -78,9 +83,9 @@ Java_com_sky_chaser_nativebridge_NcnnBridge_detect(JNIEnv* env, jclass, jobject 
     if (input_names.empty() || output_names.empty()) return env->NewFloatArray(0);
 
     ncnn::Extractor ex = g_net.create_extractor();
-    ex.input(input_names[0].c_str(), in);
+    ex.input(input_names[0], in);
     ncnn::Mat out;
-    ex.extract(output_names[0].c_str(), out);
+    ex.extract(output_names[0], out);
 
     if (out.empty()) return env->NewFloatArray(0);
 

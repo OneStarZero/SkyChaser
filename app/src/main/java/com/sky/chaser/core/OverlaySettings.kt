@@ -29,6 +29,14 @@ object OverlaySettings {
     @Volatile var maxObjects: Int = 15
     @Volatile var panelAlpha: Float = 0.92f
 
+    // 自动手势
+    @Volatile var autoGestureEnabled: Boolean = false
+    @Volatile var autoGestureDye: Boolean = true
+    @Volatile var autoGestureFlower: Boolean = true
+    @Volatile var autoGestureCandle: Boolean = true
+    @Volatile var autoGestureWing: Boolean = true
+    @Volatile var winglessAccount: Boolean = false
+
     @Volatile var activeModelId: String = ""
     @Volatile var classEnabled: BooleanArray = BooleanArray(64) { true }
 
@@ -60,6 +68,13 @@ object OverlaySettings {
         maxObjects = p.getInt("max_objects", 15).coerceIn(1, 30)
         panelAlpha = p.getFloat("panel_alpha", 0.92f).coerceIn(0.75f, 1.0f)
 
+        autoGestureEnabled = p.getBoolean("auto_gesture_enabled", false)
+        autoGestureDye = p.getBoolean("auto_gesture_dye", true)
+        autoGestureFlower = p.getBoolean("auto_gesture_flower", true)
+        autoGestureCandle = p.getBoolean("auto_gesture_candle", true)
+        autoGestureWing = p.getBoolean("auto_gesture_wing", true)
+        winglessAccount = p.getBoolean("wingless_account", false)
+
         activeModelId = p.getString("active_model_id", "") ?: ""
         for (i in 0 until 32) {
             val v = p.getBoolean("cls_$i", true)
@@ -80,6 +95,12 @@ object OverlaySettings {
         anchorYRatio = 0.0f
         maxObjects = 15
         panelAlpha = 0.92f
+        autoGestureEnabled = false
+        autoGestureDye = true
+        autoGestureFlower = true
+        autoGestureCandle = true
+        autoGestureWing = true
+        winglessAccount = false
         activeModelId = ""
         classEnabled = BooleanArray(64) { true }
     }
@@ -99,6 +120,12 @@ object OverlaySettings {
         ed.putFloat("anchor_y_ratio", anchorYRatio)
         ed.putInt("max_objects", maxObjects)
         ed.putFloat("panel_alpha", panelAlpha)
+        ed.putBoolean("auto_gesture_enabled", autoGestureEnabled)
+        ed.putBoolean("auto_gesture_dye", autoGestureDye)
+        ed.putBoolean("auto_gesture_flower", autoGestureFlower)
+        ed.putBoolean("auto_gesture_candle", autoGestureCandle)
+        ed.putBoolean("auto_gesture_wing", autoGestureWing)
+        ed.putBoolean("wingless_account", winglessAccount)
         ed.putString("active_model_id", activeModelId)
         for (i in 0 until minOf(32, classEnabled.size)) {
             ed.putBoolean("cls_$i", classEnabled[i])
