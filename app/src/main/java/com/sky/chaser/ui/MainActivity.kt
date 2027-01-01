@@ -3,6 +3,7 @@ package com.sky.chaser.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.view.Gravity
@@ -19,10 +20,15 @@ import com.sky.chaser.core.ModelPicker
 import com.sky.chaser.core.ModelRegistry
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.SafeArea
+import com.sky.chaser.core.SkyDialog
 import com.sky.chaser.core.Theme
 import com.sky.chaser.core.UiKit
 import com.sky.chaser.permission.PermissionChecker
 import com.sky.chaser.service.SkyChaserService
+import com.sky.chaser.update.UpdateChecker
+import com.sky.chaser.update.UpdateInstaller
+import com.sky.chaser.update.UpdateResult
+import java.io.File
 
 class MainActivity : Activity() {
 
@@ -72,8 +78,9 @@ class MainActivity : Activity() {
                 UiKit.dp(this@MainActivity, 52f), UiKit.dp(this@MainActivity, 52f)
             )
             scaleType = ImageView.ScaleType.CENTER_CROP
-    runCatching { packageManager.getApplicationIcon(applicationInfo) }
-    .getOrNull()?.let { setImageDrawable(it) }
+            setImageBitmap(
+                runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_launcher) }.getOrNull()
+            )
             setBackgroundResource(0)
         }
         headerRow.addView(iconView)
@@ -161,6 +168,33 @@ class MainActivity : Activity() {
         setContentView(rootFrame)
 
         UiKit.animateIn(content, this, 200L)
+        autoCheckUpdateOnLaunch()
+    }
+
+    private fun autoCheckUpdateOnLaunch() {
+        Thread {
+            val res = UpdateChecker.checkList(BuildConfig.VERSION_NAME)
+            if (res is UpdateResult.Success && res.info.hasUpdate) {
+                runOnUiThread {
+                    if (!isFinishing) {
+                        showUpdatePrompt(res.info)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun showUpdatePrompt(info: com.sky.chaser.update.UpdateInfo) {
+        SkyDialog.show(
+            this,
+            "发现新版本 ${info.latestTag}",
+            message = "当前 v${info.currentVersion}，是否前往设置更新？",
+            positive = "去更新",
+            onPositive = {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            },
+            negative = "稍后"
+        )
     }
 
     private fun requestProjection() {

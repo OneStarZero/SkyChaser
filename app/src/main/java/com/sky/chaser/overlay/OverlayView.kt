@@ -4,7 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
+import android.graphics.Path
+import android.graphics.RectF
 import android.view.View
 import com.sky.chaser.capture.DetectedObject
 import com.sky.chaser.core.OverlaySettings
@@ -15,39 +16,27 @@ import com.sky.chaser.core.UiKit
 class OverlayView(context: Context) : View(context) {
 
     private val tagColors = intArrayOf(
-        Color.parseColor("#38BDF8"),
+        Color.parseColor("#64748B"),
         Color.parseColor("#2DD4BF"),
         Color.parseColor("#A3E635"),
         Color.parseColor("#F87171"),
-        Color.parseColor("#C084FC"),
+        Color.parseColor("#38BDF8"),
         Color.parseColor("#FBBF24"),
         Color.parseColor("#E2E8F0")
     )
 
-    private val padPx = UiKit.dp(context, 4f).toFloat()
-    private val tagHeightPx = UiKit.dp(context, 19f).toFloat()
-    private val tagCornerPx = UiKit.dp(context, 5f).toFloat()
-    private val textBaselineOffset = UiKit.dp(context, 1f).toFloat()
-    private val anchorRadius = UiKit.dp(context, 4.5f).toFloat()
-    private val targetRadiusMain = UiKit.dp(context, 5.5f).toFloat()
-    private val targetRadiusOther = UiKit.dp(context, 3.2f).toFloat()
-    private val boxCornerPx = UiKit.dp(context, 4f).toFloat()
-    private val strokeWidth = UiKit.dp(context, 2f).toFloat()
-    private val mainStrokeWidth = UiKit.dp(context, 2.8f).toFloat()
-
     private val boxPaints = tagColors.map { c ->
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = this@OverlayView.strokeWidth
+            strokeWidth = UiKit.dp(context, 2f).toFloat()
             color = c
-            alpha = 210
         }
     }
 
     private val mainBoxPaints = tagColors.map { c ->
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = mainStrokeWidth
+            strokeWidth = UiKit.dp(context, 3f).toFloat()
             color = c
         }
     }
@@ -56,55 +45,61 @@ class OverlayView(context: Context) : View(context) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = c
-            alpha = 238
+            alpha = 235
         }
     }
 
     private val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = UiKit.dp(context, 11f).toFloat()
         color = Color.parseColor("#07101F")
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
     }
 
-    private val rayMainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = strokeWidth
+        strokeWidth = UiKit.dp(context, 3f).toFloat()
         color = Theme.ACCENT_ICE
-        alpha = 220
+        strokeCap = Paint.Cap.ROUND
     }
 
-    private val rayOtherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val rayPath = Path()
+
+    private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = strokeWidth * 0.7f
-        color = Theme.ACCENT_ICE
-        alpha = 90
+        strokeWidth = UiKit.dp(context, 2f).toFloat()
+        color = Theme.ACCENT_LIGHT
+        strokeCap = Paint.Cap.ROUND
     }
 
-    private val rayDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val centerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Theme.ACCENT_ICE
-        alpha = 180
+        color = Theme.ACCENT_LIGHT
     }
-
-    private val anchorDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Theme.ACCENT_ICE
-    }
-
-    private val mainHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Theme.ACCENT_ICE
-        alpha = 38
-    }
-
-    private val labelBuilder = StringBuilder(48)
 
     @Volatile private var objects: List<DetectedObject> = emptyList()
     @Volatile private var main: DetectedObject? = null
 
-    private var safeTopPx = -1f
+    // FPS 浮层
+    private var fps = 0f
+    private var lastFrameMs = 0L
+    private val fpsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = UiKit.dp(context, 12f).toFloat()
+        color = Theme.TEXT_PRIMARY
+        typeface = android.graphics.Typeface.create("monospace", android.graphics.Typeface.BOLD)
+    }
+    private val fpsBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xCC0B1220.toInt()
+    }
 
     fun submit(list: List<DetectedObject>, mainObj: DetectedObject?) {
+        val now = System.currentTimeMillis()
+        if (lastFrameMs > 0L) {
+            val dt = (now - lastFrameMs).coerceAtLeast(1L)
+            val inst = 1000f / dt
+            fps = if (fps <= 0f) inst else fps * 0.8f + inst * 0.2f
+        }
+        lastFrameMs = now
         objects = list
         main = mainObj
         postInvalidateOnAnimation()
@@ -114,13 +109,9 @@ class OverlayView(context: Context) : View(context) {
         postInvalidateOnAnimation()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        safeTopPx = SafeArea.top(context).toFloat()
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        drawFps(canvas)
         if (!OverlaySettings.drawMaster) return
         val list = objects
         if (list.isEmpty()) return
@@ -129,104 +120,96 @@ class OverlayView(context: Context) : View(context) {
         val vh = height.toFloat()
         if (vw <= 0f || vh <= 0f) return
 
-        if (safeTopPx < 0f) {
-            safeTopPx = SafeArea.top(context).toFloat()
+        if (OverlaySettings.drawRay) {
+            main?.let { drawRay(canvas, it, vw, vh) }
         }
-        val safeTop = safeTopPx
 
-        val drawRay = OverlaySettings.drawRay
-        val drawBox = OverlaySettings.drawBox
-        val drawName = OverlaySettings.drawName
-        val drawStatus = OverlaySettings.drawStatus
-        val classEnabled = OverlaySettings.classEnabled
-        val enabledSize = classEnabled.size
-
-        val anchorX = vw * 0.5f
-        val anchorY = safeTop + vh * OverlaySettings.anchorYRatio
         val mainId = main?.id
-        var anchorDrawn = false
+        val pad = UiKit.dp(context, 3f).toFloat()
+        val tagHeight = UiKit.dp(context, 18f).toFloat()
+        val safeTop = SafeArea.top(context).toFloat()
 
-        for (obj in list) {
-            val cls = obj.classId
-            if (cls < 0 || cls >= enabledSize || !classEnabled[cls]) continue
+        list.forEach { obj ->
+            if (obj.classId < 0 || obj.classId >= OverlaySettings.classEnabled.size) return@forEach
+            if (!OverlaySettings.classEnabled[obj.classId]) return@forEach
 
-            val colorIdx = cls.coerceIn(0, tagColors.size - 1)
-            val l = obj.bbox.left * vw
-            val t = obj.bbox.top * vh
-            val r = obj.bbox.right * vw
-            val b = obj.bbox.bottom * vh
-            val isMain = obj.id == mainId
+            val colorIdx = obj.classId.coerceIn(0, tagColors.size - 1)
+            val rect = RectF(
+                obj.bbox.left * vw,
+                obj.bbox.top * vh,
+                obj.bbox.right * vw,
+                obj.bbox.bottom * vh
+            )
 
-            val tx = obj.centerX * vw
-            val ty = obj.centerY * vh
+            if (OverlaySettings.drawBox) {
+                canvas.drawRect(rect, if (obj.id == mainId) mainBoxPaints[colorIdx] else boxPaints[colorIdx])
+                drawCenterMarker(canvas, rect.centerX(), rect.centerY())
+            }
 
-            if (drawRay) {
-                canvas.drawLine(
-                    anchorX, anchorY, tx, ty,
-                    if (isMain) rayMainPaint else rayOtherPaint
-                )
-                canvas.drawCircle(
-                    tx, ty,
-                    if (isMain) targetRadiusMain else targetRadiusOther,
-                    if (isMain) anchorDotPaint else rayDotPaint
-                )
-                if (!anchorDrawn) {
-                    canvas.drawCircle(anchorX, anchorY, anchorRadius, anchorDotPaint)
-                    anchorDrawn = true
+            if (OverlaySettings.drawName || OverlaySettings.drawStatus) {
+                val label = buildString {
+                    if (OverlaySettings.drawName) append(obj.name)
+                    if (OverlaySettings.drawStatus && obj.status.isNotBlank()) {
+                        if (isNotEmpty()) append("  ")
+                        append(obj.status)
+                    }
+                    append("  ")
+                    append(String.format("%.2f", obj.confidence))
                 }
-            }
-
-            if (isMain) {
-                canvas.drawCircle(tx, ty, targetRadiusMain * 2.6f, mainHaloPaint)
-            }
-
-            if (drawBox) {
-                canvas.drawRoundRect(
-                    l, t, r, b,
-                    boxCornerPx, boxCornerPx,
-                    if (isMain) mainBoxPaints[colorIdx] else boxPaints[colorIdx]
-                )
-            }
-
-            if (drawName || drawStatus) {
-                labelBuilder.setLength(0)
-                if (drawName) labelBuilder.append(obj.name)
-                if (drawStatus && obj.status.isNotBlank()) {
-                    if (labelBuilder.isNotEmpty()) labelBuilder.append("  ")
-                    labelBuilder.append(obj.status)
-                }
-                if (labelBuilder.isNotEmpty()) labelBuilder.append("  ")
-                appendConfidence(labelBuilder, obj.confidence)
-
-                val textWidth = tagTextPaint.measureText(labelBuilder, 0, labelBuilder.length)
-                val tagWidth = textWidth + padPx * 2f
-                var tagLeft = l
+                val textWidth = tagTextPaint.measureText(label)
+                val tagWidth = textWidth + pad * 2
+                var tagLeft = rect.left
                 if (tagLeft + tagWidth > vw) tagLeft = (vw - tagWidth).coerceAtLeast(0f)
-                if (tagLeft < 0f) tagLeft = 0f
-                var tagTop = t - tagHeightPx - padPx
-                if (tagTop < safeTop) tagTop = t + padPx
+                var tagTop = rect.top - tagHeight - pad
+                if (tagTop < safeTop) tagTop = rect.top + pad
 
-                val tagRight = tagLeft + tagWidth
-                val tagBottom = tagTop + tagHeightPx
-
+                val tagRect = RectF(tagLeft, tagTop, tagLeft + tagWidth, tagTop + tagHeight)
                 canvas.drawRoundRect(
-                    tagLeft, tagTop, tagRight, tagBottom,
-                    tagCornerPx, tagCornerPx,
+                    tagRect,
+                    UiKit.dp(context, Theme.R3).toFloat(),
+                    UiKit.dp(context, Theme.R3).toFloat(),
                     tagBgPaints[colorIdx]
                 )
-                val baseline = tagTop - tagTextPaint.ascent() - textBaselineOffset
-                canvas.drawText(
-                    labelBuilder, 0, labelBuilder.length,
-                    tagLeft + padPx, baseline, tagTextPaint
-                )
+                val baseline = tagRect.top - tagTextPaint.ascent() - UiKit.dp(context, 1f)
+                canvas.drawText(label, tagRect.left + pad, baseline, tagTextPaint)
             }
         }
     }
 
-    private fun appendConfidence(sb: StringBuilder, value: Float) {
-        val n = (value * 100f + 0.5f).toInt().coerceIn(0, 100)
-        sb.append(n / 100).append('.')
-        val frac = n % 100
-        sb.append(frac / 10).append(frac % 10)
+    private fun drawCenterMarker(canvas: Canvas, cx: Float, cy: Float) {
+        val r = UiKit.dp(context, 4f).toFloat()
+        val arm = UiKit.dp(context, 8f).toFloat()
+        canvas.drawCircle(cx, cy, r * 0.45f, centerFill)
+        canvas.drawLine(cx - arm, cy, cx - r * 0.6f, cy, centerPaint)
+        canvas.drawLine(cx + r * 0.6f, cy, cx + arm, cy, centerPaint)
+        canvas.drawLine(cx, cy - arm, cx, cy - r * 0.6f, centerPaint)
+        canvas.drawLine(cx, cy + r * 0.6f, cx, cy + arm, centerPaint)
+    }
+
+    private fun drawRay(canvas: Canvas, target: DetectedObject, vw: Float, vh: Float) {
+        val anchorX = vw / 2f
+        val anchorY = SafeArea.top(context).toFloat() + vh * OverlaySettings.anchorYRatio
+        val tx = target.centerX * vw
+        val ty = target.centerY * vh
+
+        rayPath.reset()
+        rayPath.moveTo(anchorX, anchorY)
+        rayPath.lineTo(tx, ty)
+        canvas.drawPath(rayPath, rayPaint)
+        canvas.drawCircle(anchorX, anchorY, UiKit.dp(context, 5f).toFloat(), rayPaint)
+        canvas.drawCircle(tx, ty, UiKit.dp(context, 6f).toFloat(), rayPaint)
+    }
+
+    private fun drawFps(canvas: Canvas) {
+        val text = String.format("FPS %.1f", fps)
+        val pad = UiKit.dp(context, 6f).toFloat()
+        val tw = fpsPaint.measureText(text)
+        val th = fpsPaint.textSize
+        val safeTop = SafeArea.top(context).toFloat()
+        val left = width - tw - pad * 2 - UiKit.dp(context, 8f)
+        val top = safeTop + UiKit.dp(context, 6f)
+        val rect = RectF(left, top, left + tw + pad * 2, top + th + pad)
+        canvas.drawRoundRect(rect, UiKit.dp(context, Theme.R8).toFloat(), UiKit.dp(context, Theme.R8).toFloat(), fpsBgPaint)
+        canvas.drawText(text, rect.left + pad, rect.top + pad + th * 0.85f, fpsPaint)
     }
 }

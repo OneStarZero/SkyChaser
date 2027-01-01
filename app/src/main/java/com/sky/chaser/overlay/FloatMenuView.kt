@@ -19,8 +19,12 @@ import com.sky.chaser.core.IconView
 import com.sky.chaser.core.ModelPicker
 import com.sky.chaser.core.ModelRegistry
 import com.sky.chaser.core.OverlaySettings
+import com.sky.chaser.core.SkyDialog
 import com.sky.chaser.core.Theme
 import com.sky.chaser.core.UiKit
+import com.sky.chaser.gesture.AutoRunMap
+import com.sky.chaser.gesture.StarChartAutoLight
+import com.sky.chaser.permission.PermissionChecker
 import com.sky.chaser.service.SkyChaserService
 import kotlin.math.abs
 import kotlin.math.min
@@ -38,14 +42,17 @@ class FloatMenuView(private val context: Context) {
     private var status: TextView? = null
     private var captureBtn: TextView? = null
     private var modelBtn: TextView? = null
+    private var autoHeartBtn: TextView? = null
+    private var autoRunBtn: TextView? = null
+    private var autoRunStatus: TextView? = null
+    private var autoRunProgress: android.widget.ProgressBar? = null
     private var lp: WindowManager.LayoutParams? = null
+
+    var onStopAutoFire: (() -> Unit)? = null
+    var onStopAutoRun: (() -> Unit)? = null
 
     private var baseX = 16
     private var baseY = 96
-
-    private var stopBtn: TextView? = null
-    private var autoFireMode = false
-    var onStopAutoFire: (() -> Unit)? = null
 
     fun attach() {
         if (root != null) return
@@ -59,9 +66,9 @@ class FloatMenuView(private val context: Context) {
         baseX = UiKit.dp(context, 14f)
         baseY = UiKit.dp(context, 86f)
 
-        val panelWidth = min((dm.widthPixels * 0.60f).toInt(), UiKit.dp(context, 220f))
-        val settingsWidth = min((dm.widthPixels * 0.78f).toInt(), UiKit.dp(context, 286f))
-        val maxScrollHeight = min((dm.heightPixels * 0.56f).toInt(), UiKit.dp(context, 360f))
+        val panelWidth = min((dm.widthPixels * 0.64f).toInt(), UiKit.dp(context, 232f))
+        val settingsWidth = min((dm.widthPixels * 0.80f).toInt(), UiKit.dp(context, 292f))
+        val maxScrollHeight = min((dm.heightPixels * 0.58f).toInt(), UiKit.dp(context, 368f))
 
         val container = FrameLayout(context).apply {
             setBackgroundColor(0x00000000)
@@ -167,7 +174,7 @@ class FloatMenuView(private val context: Context) {
             setOnClickListener {
                 val next = !OverlaySettings.drawMaster
                 if (next && OverlaySettings.activeModelId.isBlank()) {
-                    ModelPicker.show(context, isOverlay = true) { spec ->
+                    ModelPicker.show(context, isOverlay = true) {
                         modelBtn?.text = currentModelText()
                         OverlaySettings.drawMaster = true
                         SkyChaserService.enableCapture(context)
@@ -191,8 +198,98 @@ class FloatMenuView(private val context: Context) {
             topMargin = UiKit.dp(context, 6f)
         })
 
+        val autoRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = UiKit.dp(context, 6f)
+            }
+        }
+
+        autoHeartBtn = makeMainToggle("自动心火", OverlaySettings.autoHeartFire) { v ->
+            OverlaySettings.autoHeartFire = v
+            if (v) {
+                if (!PermissionChecker.isAccessibilityServiceEnabled(context)) {
+                    SkyDialog.show(
+                        context,
+                        "自动心火",
+                        message = "请先开启无障碍服务。",
+                        positive = "去开启",
+                        onPositive = { PermissionChecker.openAccessibilitySettings(context) },
+                        negative = "取消",
+                        isOverlay = true
+                    )
+                    OverlaySettings.autoHeartFire = false
+                }
+            } else {
+                StarChartAutoLight.stop()
+            }
+            OverlaySettings.notifyChanged()
+            OverlaySettings.saveAsync(context)
+            updateMainToggles()
+        }
+
+        autoRunBtn = makeMainToggle("自动跑图", OverlaySettings.autoRun) { v ->
+            if (v) {
+                if (!PermissionChecker.isAccessibilityServiceEnabled(context)) {
+                    SkyDialog.show(
+                        context,
+                        "自动跑图",
+                        message = "请先开启无障碍服务。",
+                        positive = "去开启",
+                        onPositive = { PermissionChecker.openAccessibilitySettings(context) },
+                        negative = "取消",
+                        isOverlay = true
+                    )
+                } else {
+                    OverlaySettings.autoRun = true
+                    OverlaySettings.autoLight = true
+                    OverlaySettings.saveAsync(context)
+                    AutoRunMap.start(context)
+                    OverlaySettings.setAutoRun(context, true, 0, "准备中")
+                }
+            } else {
+                AutoRunMap.stop()
+                OverlaySettings.setAutoRun(context, false, 0, "已停止")
+            }
+            OverlaySettings.notifyChanged()
+            OverlaySettings.saveAsync(context)
+            updateMainToggles()
+        }
+
+        autoRow.addView(autoHeartBtn, LinearLayout.LayoutParams(0, UiKit.dp(context, 30f), 1f))
+        autoRow.addView(autoRunBtn, LinearLayout.LayoutParams(0, UiKit.dp(context, 30f), 1f).apply {
+            marginStart = UiKit.dp(context, 6f)
+        })
+        panel.addView(autoRow)
+
+        autoRunStatus = TextView(context).apply {
+            text = OverlaySettings.autoRunStatus
+            setTextColor(Theme.TEXT_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setPadding(0, UiKit.dp(context, 4f), 0, 0)
+        }
+        panel.addView(autoRunStatus)
+
+        autoRunProgress = android.widget.ProgressBar(
+            context, null, android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            progress = OverlaySettings.autoRunProgress
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                UiKit.dp(context, 6f)
+            ).apply {
+                topMargin = UiKit.dp(context, 4f)
+            }
+        }
+        panel.addView(autoRunProgress)
+
         val openSettingsBtn = TextView(context).apply {
-            text = "悬浮窗设置  ›"
+            text = "悬浮窗设置"
             setTextColor(Theme.ACCENT_ICE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
@@ -329,6 +426,54 @@ class FloatMenuView(private val context: Context) {
         }
 
         updateCaptureState(OverlaySettings.drawMaster, null)
+        updateMainToggles()
+    }
+
+    private fun makeMainToggle(title: String, initial: Boolean, onChange: (Boolean) -> Unit): TextView {
+        return TextView(context).apply {
+            text = "$title: ${if (initial) "开" else "关"}"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(if (initial) Theme.BG_DEEP else Theme.TEXT_PRIMARY)
+            background = UiKit.roundedBg(
+                if (initial) Theme.ACCENT_ICE else Theme.BG_ELEVATED,
+                UiKit.dp(context, Theme.R8).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, 1f)
+            )
+            isClickable = true
+            setOnClickListener {
+                val current = if (title.contains("心火")) OverlaySettings.autoHeartFire else OverlaySettings.autoRun
+                onChange(!current)
+            }
+        }
+    }
+
+    private fun updateMainToggles() {
+        autoHeartBtn?.let { v ->
+            val on = OverlaySettings.autoHeartFire
+            v.text = "自动心火: ${if (on) "开" else "关"}"
+            v.setTextColor(if (on) Theme.BG_DEEP else Theme.TEXT_PRIMARY)
+            v.background = UiKit.roundedBg(
+                if (on) Theme.ACCENT_ICE else Theme.BG_ELEVATED,
+                UiKit.dp(context, Theme.R8).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, 1f)
+            )
+        }
+        autoRunBtn?.let { v ->
+            val on = OverlaySettings.autoRun
+            v.text = "自动跑图: ${if (on) "开" else "关"}"
+            v.setTextColor(if (on) Theme.BG_DEEP else Theme.TEXT_PRIMARY)
+            v.background = UiKit.roundedBg(
+                if (on) Theme.ACCENT_ICE else Theme.BG_ELEVATED,
+                UiKit.dp(context, Theme.R8).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(context, 1f)
+            )
+        }
+        autoRunStatus?.text = OverlaySettings.autoRunStatus
+        autoRunProgress?.progress = OverlaySettings.autoRunProgress
     }
 
     private fun currentModelText(): String {
@@ -402,7 +547,7 @@ class FloatMenuView(private val context: Context) {
         val scroll = settingsScroll ?: return
         val inner = settingsInner ?: return
         val dm = context.resources.displayMetrics
-        val maxH = min((dm.heightPixels * 0.56f).toInt(), UiKit.dp(context, 360f))
+        val maxH = min((dm.heightPixels * 0.58f).toInt(), UiKit.dp(context, 368f))
 
         inner.post {
             val measured = inner.measuredHeight
@@ -421,6 +566,83 @@ class FloatMenuView(private val context: Context) {
     }
 
     private fun buildSettingsContent(inner: LinearLayout) {
+        inner.addView(sectionLabel("权限"))
+        val snap = PermissionChecker.snapshot(context)
+        snap.toItems().forEach { item ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 8f))
+                isClickable = true
+                setOnClickListener {
+                    when (item.key) {
+                        PermissionChecker.KEY_OVERLAY -> PermissionChecker.openOverlaySettings(context)
+                        PermissionChecker.KEY_MEDIA_PROJECTION -> {
+                            SkyDialog.show(
+                                context,
+                                "屏幕捕获",
+                                message = "请回到主界面点击“启动悬浮窗与识别”完成授权。",
+                                positive = "知道了",
+                                isOverlay = true
+                            )
+                        }
+                        PermissionChecker.KEY_NOTIFICATION -> PermissionChecker.openNotificationSettings(context)
+                        PermissionChecker.KEY_ACCESSIBILITY -> PermissionChecker.openAccessibilitySettings(context)
+                    }
+                }
+            }
+            row.addView(TextView(context).apply {
+                text = item.title
+                setTextColor(Theme.TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(context).apply {
+                text = if (item.granted) "已授权" else "去开启"
+                setTextColor(if (item.granted) Theme.SUCCESS else Theme.WARNING)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            })
+            inner.addView(row)
+        }
+
+        inner.addView(sectionLabel("自动操作"))
+
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "自动拾取染料",
+            compact = true,
+            getter = { OverlaySettings.autoDye },
+            onChanged = {
+                OverlaySettings.autoDye = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "自动拾取大花",
+            compact = true,
+            getter = { OverlaySettings.autoBigFlower },
+            onChanged = {
+                OverlaySettings.autoBigFlower = it
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+        inner.addView(UiKit.buildToggleRow(
+            context = context,
+            title = "自动点火（蜡烛/大花/染料）",
+            compact = true,
+            getter = { OverlaySettings.autoLight },
+            onChanged = { on ->
+                OverlaySettings.autoLight = on
+                OverlaySettings.notifyChanged()
+                OverlaySettings.saveAsync(context)
+            }
+        ))
+
+        inner.addView(sectionLabel("显示"))
+
         inner.addView(UiKit.buildToggleRow(
             context = context,
             title = "绘制边界框",
@@ -432,7 +654,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildToggleRow(
             context = context,
             title = "绘制射线",
@@ -444,7 +665,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildToggleRow(
             context = context,
             title = "显示名称",
@@ -456,7 +676,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildToggleRow(
             context = context,
             title = "显示状态",
@@ -484,7 +703,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "采集缩放",
@@ -500,7 +718,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "置信度阈值",
@@ -516,7 +733,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "IOU 阈值",
@@ -532,7 +748,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "射线锚点高度",
@@ -547,7 +762,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "最大目标数",
@@ -562,7 +776,6 @@ class FloatMenuView(private val context: Context) {
                 OverlaySettings.saveAsync(context)
             }
         ))
-
         inner.addView(UiKit.buildSliderRow(
             context = context,
             title = "面板不透明度",
@@ -580,41 +793,7 @@ class FloatMenuView(private val context: Context) {
             }
         ))
 
-        // ===== 自动手势开关（新增，不需要可整段删除）=====
-        inner.addView(TextView(context).apply {
-            text = "自动手势"
-            setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 2f))
-        })
-        fun autoToggle(title: String, get: () -> Boolean, set: (Boolean) -> Unit) {
-            inner.addView(UiKit.buildToggleRow(
-                context = context,
-                title = title,
-                compact = true,
-                getter = get,
-                onChanged = {
-                    set(it)
-                    OverlaySettings.notifyChanged()
-                    OverlaySettings.saveAsync(context)
-                }
-            ))
-        }
-        autoToggle("启用自动手势", { OverlaySettings.autoGestureEnabled }) { OverlaySettings.autoGestureEnabled = it }
-        autoToggle("自动拾取染料", { OverlaySettings.autoGestureDye }) { OverlaySettings.autoGestureDye = it }
-        autoToggle("自动拾取大花", { OverlaySettings.autoGestureFlower }) { OverlaySettings.autoGestureFlower = it }
-        autoToggle("自动点火", { OverlaySettings.autoGestureCandle }) { OverlaySettings.autoGestureCandle = it }
-        autoToggle("自动拾取金人", { OverlaySettings.autoGestureWing }) { OverlaySettings.autoGestureWing = it }
-        autoToggle("无翼账号", { OverlaySettings.winglessAccount }) { OverlaySettings.winglessAccount = it }
-        // ===== 自动手势开关结束 =====
-
-        inner.addView(TextView(context).apply {
-            text = "类别显示"
-            setTextColor(Theme.TEXT_SECONDARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, UiKit.dp(context, 6f), 0, UiKit.dp(context, 2f))
-        })
-
+        inner.addView(sectionLabel("类别显示"))
         val classNames = ClassConfig.getDisplayNames()
         classNames.forEachIndexed { idx, name ->
             inner.addView(UiKit.buildToggleRow(
@@ -627,6 +806,13 @@ class FloatMenuView(private val context: Context) {
                 }
             ))
         }
+    }
+
+    private fun sectionLabel(text: String): TextView = TextView(context).apply {
+        this.text = text
+        setTextColor(Theme.TEXT_SECONDARY)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setPadding(0, UiKit.dp(context, 8f), 0, UiKit.dp(context, 2f))
     }
 
     fun showSettings(show: Boolean) {
@@ -662,48 +848,13 @@ class FloatMenuView(private val context: Context) {
         modelBtn?.text = currentModelText()
     }
 
-    /** 自动送火：隐藏悬浮球和面板，只保留停止按钮 */
-    fun enterAutoFireMode() {
-        val r = root ?: return
-        autoFireMode = true
-        ball?.visibility = View.GONE
-        mainPanel?.visibility = View.GONE
-        settingsPanel?.visibility = View.GONE
-
-        if (stopBtn == null) {
-            val btn = TextView(context).apply {
-                text = "停止"
-                setTextColor(Theme.TEXT_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                gravity = Gravity.CENTER
-                background = UiKit.roundedBg(
-                    Theme.BG_SURFACE,
-                    UiKit.dp(context, Theme.R12).toFloat(),
-                    Theme.SECONDARY_DEEP,
-                    UiKit.dp(context, 1f)
-                )
-                setPadding(
-                    UiKit.dp(context, 14f), UiKit.dp(context, 6f),
-                    UiKit.dp(context, 14f), UiKit.dp(context, 6f)
-                )
-                setOnClickListener { onStopAutoFire?.invoke() }
-            }
-            r.addView(btn, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ))
-            lp?.let { attachHeaderDrag(btn, it) }
-            stopBtn = btn
-        }
-        stopBtn?.visibility = View.VISIBLE
-        r.post { constrainWindow(stopBtn) }
-    }
-
-    fun exitAutoFireMode() {
-        autoFireMode = false
-        stopBtn?.visibility = View.GONE
-        ball?.visibility = View.VISIBLE
-        root?.post { constrainWindow(ball) }
+    fun updateAutoRun(running: Boolean, progress: Int, status: String) {
+        OverlaySettings.autoRun = running
+        OverlaySettings.autoRunProgress = progress
+        OverlaySettings.autoRunStatus = status
+        autoRunStatus?.text = status
+        autoRunProgress?.progress = progress
+        updateMainToggles()
     }
 
     fun detach() {
@@ -717,6 +868,9 @@ class FloatMenuView(private val context: Context) {
         settingsInner = null
         captureBtn = null
         modelBtn = null
-        stopBtn = null
+        autoHeartBtn = null
+        autoRunBtn = null
+        autoRunStatus = null
+        autoRunProgress = null
     }
 }

@@ -22,6 +22,8 @@ import com.sky.chaser.capture.TfliteDetector
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.ModelRegistry
 import com.sky.chaser.core.OverlaySettings
+import com.sky.chaser.gesture.AutoCandleLight
+import com.sky.chaser.gesture.AutoRunMap
 import com.sky.chaser.overlay.OverlayController
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -243,6 +245,33 @@ class SkyChaserService : Service() {
                     val raw = det?.detect(frame.bitmap, frame.frameIndex) ?: emptyList()
                     val tracked = tracker.update(raw, frame.timestampMs)
                     val mainObj = tracked.maxByOrNull { it.confidence }
+
+                    if (OverlaySettings.autoLight) {
+                        val target = tracked.firstOrNull {
+                            ClassConfig.isCandleClass(it.classId) && it.status == "未点燃"
+                        } ?: tracked.firstOrNull {
+                            ClassConfig.isDyeClass(it.classId)
+                        } ?: tracked.firstOrNull {
+                            ClassConfig.isFlowerClass(it.classId)
+                        }
+                        if (target != null) {
+                            val dm = resources.displayMetrics
+                            val x = (target.centerX * dm.widthPixels).toFloat()
+                            val y = (target.centerY * dm.heightPixels).toFloat()
+                            AutoCandleLight.trigger(x.coerceAtLeast(0f), y.coerceAtLeast(0f))
+                        }
+                    }
+
+                    if (AutoRunMap.isRunning()) {
+                        val actionable = tracked.any { obj ->
+                            ClassConfig.isCandleClass(obj.classId) && obj.status == "未点燃" ||
+                                ClassConfig.isDyeClass(obj.classId) ||
+                                ClassConfig.isFlowerClass(obj.classId) ||
+                                ClassConfig.isWingClass(obj.classId)
+                        }
+                        AutoRunMap.onFrame(this, actionable)
+                    }
+
                     mainHandler.post {
                         if (active && OverlaySettings.drawMaster) {
                             overlay?.submitResult(

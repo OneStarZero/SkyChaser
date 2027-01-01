@@ -7,6 +7,7 @@ import android.view.WindowManager
 import com.sky.chaser.capture.DetectionResult
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
+import com.sky.chaser.gesture.AutoRunMap
 import com.sky.chaser.gesture.StarChartAutoLight
 import com.sky.chaser.permission.PermissionChecker
 
@@ -53,6 +54,7 @@ class OverlayController(private val context: Context) {
         if (menu == null) {
             val m = FloatMenuView(context)
             m.onStopAutoFire = { StarChartAutoLight.stop() }
+            m.onStopAutoRun = { AutoRunMap.stop() }
             runCatching { m.attach() }.onFailure {
                 AppLogger.e("OverlayController", "attach 悬浮菜单失败: ${it.message}")
             }
@@ -84,10 +86,10 @@ class OverlayController(private val context: Context) {
         menu?.updateCaptureState(active, text)
     }
 
-    /**
-     * 自动送火时只隐藏悬浮窗（主面板/悬浮球），保留停止按钮；
-     * 识别层和 FPS 浮层保持显示。
-     */
+    fun updateAutoRun(running: Boolean, progress: Int, status: String) {
+        menu?.updateAutoRun(running, progress, status)
+    }
+
     fun setUiHidden(hidden: Boolean) {
         if (hidden) {
             menu?.enterAutoFireMode()

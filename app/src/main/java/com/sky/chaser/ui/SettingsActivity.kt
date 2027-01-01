@@ -11,17 +11,20 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.sky.chaser.BuildConfig
+import com.sky.chaser.R
 import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.FurryBackgroundView
 import com.sky.chaser.core.ModelPicker
 import com.sky.chaser.core.ModelRegistry
 import com.sky.chaser.core.OverlaySettings
 import com.sky.chaser.core.SafeArea
+import com.sky.chaser.core.SkyDialog
 import com.sky.chaser.core.Theme
 import com.sky.chaser.core.UiKit
 import com.sky.chaser.permission.PermissionChecker
 import com.sky.chaser.service.SkyChaserService
 import com.sky.chaser.update.UpdateChecker
+import com.sky.chaser.update.UpdateInstaller
 import com.sky.chaser.update.UpdateResult
 import java.io.File
 
@@ -29,6 +32,7 @@ class SettingsActivity : Activity() {
 
     private lateinit var container: LinearLayout
     private lateinit var updateStatus: TextView
+    private var checking = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +93,7 @@ class SettingsActivity : Activity() {
         val modelCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, UiKit.dp(this@SettingsActivity, 10f))
+            isClickable = true
             setOnClickListener {
                 ModelPicker.show(this@SettingsActivity, isOverlay = false) {
                     render()
@@ -96,16 +101,12 @@ class SettingsActivity : Activity() {
             }
         }
         modelCard.addView(TextView(this).apply {
-            text = if (spec != null) "当前: ${spec.displayName}" else "当前未选择模型"
+            text = if (spec != null) "当前模型：${spec.displayName}" else "当前模型：未选择"
             setTextColor(Theme.TEXT_PRIMARY)
             textSize = 14f
         })
         modelCard.addView(TextView(this).apply {
-            text = if (spec != null) {
-                "格式 ${spec.format} · ${spec.classNames.size} 类 · 点击切换"
-            } else {
-                "点击选择模型"
-            }
+            text = if (spec != null) "点击切换" else "点击选择"
             setTextColor(Theme.TEXT_SECONDARY)
             textSize = 12f
         })
@@ -116,8 +117,9 @@ class SettingsActivity : Activity() {
         val snap = PermissionChecker.snapshot(this)
         snap.toItems().forEach { item ->
             val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = LinearLayout.HORIZONTAL
                 setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, UiKit.dp(this@SettingsActivity, 10f))
+                isClickable = true
                 setOnClickListener {
                     when (item.key) {
                         PermissionChecker.KEY_OVERLAY -> PermissionChecker.openOverlaySettings(this@SettingsActivity)
@@ -131,14 +133,10 @@ class SettingsActivity : Activity() {
                 text = item.title
                 setTextColor(Theme.TEXT_PRIMARY)
                 textSize = 14f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             row.addView(TextView(this).apply {
-                text = item.desc
-                setTextColor(Theme.TEXT_SECONDARY)
-                textSize = 12f
-            })
-            row.addView(TextView(this).apply {
-                text = if (item.granted) "已授权" else "未授权"
+                text = if (item.granted) "已授权" else "去开启"
                 setTextColor(if (item.granted) Theme.SUCCESS else Theme.WARNING)
                 textSize = 12f
             })
@@ -148,43 +146,32 @@ class SettingsActivity : Activity() {
         // 维护
         container.addView(UiKit.section(this, "维护"))
         val clearRow = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, UiKit.dp(this@SettingsActivity, 10f))
+            isClickable = true
             setOnClickListener { clearCaches() }
         }
         clearRow.addView(TextView(this).apply {
             text = "清除缓存"
             setTextColor(Theme.TEXT_PRIMARY)
             textSize = 14f
-        })
-        clearRow.addView(TextView(this).apply {
-            text = "清理检测日志、临时文件，不影响设置"
-            setTextColor(Theme.TEXT_SECONDARY)
-            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         container.addView(clearRow)
 
         // 应用信息
-        val infoSection = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, UiKit.dp(this@SettingsActivity, 16f), 0, 0)
-        }
-        infoSection.addView(TextView(this).apply {
-            text = "应用信息"
-            setTextColor(Theme.ACCENT_ICE)
-            textSize = 14f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-        })
-
+        container.addView(UiKit.section(this, "应用信息"))
         val updateRow = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, UiKit.dp(this@SettingsActivity, 12f), 0, UiKit.dp(this@SettingsActivity, 12f))
-            setOnClickListener { checkUpdate() }
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, UiKit.dp(this@SettingsActivity, 10f))
+            isClickable = true
+            setOnClickListener { checkUpdateAndShow() }
         }
         updateRow.addView(TextView(this).apply {
             text = "检查更新"
             setTextColor(Theme.TEXT_PRIMARY)
-            textSize = 15f
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         updateStatus = TextView(this).apply {
             text = "点击检测"
@@ -192,35 +179,33 @@ class SettingsActivity : Activity() {
             textSize = 12f
         }
         updateRow.addView(updateStatus)
-        infoSection.addView(updateRow)
+        container.addView(updateRow)
 
         val githubRow = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, UiKit.dp(this@SettingsActivity, 12f), 0, UiKit.dp(this@SettingsActivity, 12f))
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, UiKit.dp(this@SettingsActivity, 10f))
+            isClickable = true
             setOnClickListener { openExternal("https://github.com/OneStarZero/SkyChaser") }
         }
         githubRow.addView(TextView(this).apply {
             text = "项目地址"
             setTextColor(Theme.TEXT_PRIMARY)
-            textSize = 15f
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         githubRow.addView(TextView(this).apply {
-            text = "OneStarZero/SkyChaser"
+            text = "GitHub"
             setTextColor(Theme.TEXT_SECONDARY)
             textSize = 12f
         })
-        infoSection.addView(githubRow)
-
-        container.addView(infoSection)
+        container.addView(githubRow)
     }
 
     private fun clearCaches() {
         try {
             val base = getExternalFilesDir(null) ?: filesDir
             val logDir = File(base, "SkyFurryChaser")
-            if (logDir.exists()) {
-                logDir.listFiles()?.forEach { it.delete() }
-            }
+            if (logDir.exists()) logDir.listFiles()?.forEach { it.delete() }
             cacheDir.listFiles()?.forEach { it.deleteRecursively() }
             AppLogger.i("SettingsActivity", "已清除缓存")
             AppLogger.init(applicationContext)
@@ -229,28 +214,38 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun checkUpdate() {
+    private fun checkUpdateAndShow() {
+        if (checking) return
+        checking = true
         updateStatus.text = "检测中..."
         updateStatus.setTextColor(Theme.TEXT_SECONDARY)
-
         Thread {
-            val res = UpdateChecker.check(BuildConfig.VERSION_NAME)
+            val res = UpdateChecker.checkList(BuildConfig.VERSION_NAME)
             runOnUiThread {
+                checking = false
+                updateStatus.text = "点击检测"
+                updateStatus.setTextColor(Theme.TEXT_SECONDARY)
                 when (res) {
                     is UpdateResult.Success -> {
                         val info = res.info
                         if (info.hasUpdate) {
-                            updateStatus.text = "发现新版本：${info.latestTag}"
-                            updateStatus.setTextColor(Theme.WARNING)
                             showUpdateDialog(info)
                         } else {
-                            updateStatus.text = "当前已是最新版本 (v${info.currentVersion})"
-                            updateStatus.setTextColor(Theme.SUCCESS)
+                            SkyDialog.show(
+                                this,
+                                "已是最新版本",
+                                message = "当前版本 v${info.currentVersion}",
+                                positive = "知道了"
+                            )
                         }
                     }
                     is UpdateResult.Error -> {
-                        updateStatus.text = res.message
-                        updateStatus.setTextColor(Theme.ERROR)
+                        SkyDialog.show(
+                            this,
+                            "更新检测失败",
+                            message = res.message,
+                            positive = "知道了"
+                        )
                     }
                 }
             }
@@ -258,18 +253,190 @@ class SettingsActivity : Activity() {
     }
 
     private fun showUpdateDialog(info: com.sky.chaser.update.UpdateInfo) {
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("发现新版本 ${info.latestTag}")
-            .setMessage(
-                "当前版本：v${info.currentVersion}\n\n" +
-                    (info.releaseNotes.ifBlank { "无更新说明" })
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(
+                UiKit.dp(this@SettingsActivity, 16f), UiKit.dp(this@SettingsActivity, 14f),
+                UiKit.dp(this@SettingsActivity, 16f), UiKit.dp(this@SettingsActivity, 12f)
             )
-            .setPositiveButton("前往下载") { _, _ ->
-                openExternal(info.releaseUrl)
+            background = UiKit.roundedBg(
+                Theme.BG_SURFACE,
+                UiKit.dp(this@SettingsActivity, Theme.R14).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(this@SettingsActivity, 1f)
+            )
+        }
+
+        root.addView(TextView(this).apply {
+            text = "发现新版本 ${info.latestTag}"
+            setTextColor(Theme.TEXT_PRIMARY)
+            textSize = 16f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        })
+
+        root.addView(TextView(this).apply {
+            text = "当前版本 v${info.currentVersion}"
+            setTextColor(Theme.TEXT_SECONDARY)
+            textSize = 12f
+            setPadding(0, UiKit.dp(this@SettingsActivity, 4f), 0, 0)
+        })
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                UiKit.dp(this@SettingsActivity, 160f)
+            )
+            isVerticalScrollBarEnabled = true
+            scrollBarStyle = ScrollView.SCROLLBARS_INSIDE_INSET
+            setPadding(0, UiKit.dp(this@SettingsActivity, 8f), 0, UiKit.dp(this@SettingsActivity, 8f))
+        }
+        scroll.addView(TextView(this).apply {
+            text = info.releaseNotes.ifBlank { "无更新说明" }
+            setTextColor(Theme.TEXT_SECONDARY)
+            textSize = 13f
+            setLineSpacing(UiKit.dp(this@SettingsActivity, 2f).toFloat(), 1f)
+        })
+        root.addView(scroll)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END
+            setPadding(0, UiKit.dp(this@SettingsActivity, 10f), 0, 0)
+        }
+
+        btnRow.addView(TextView(this).apply {
+            text = "取消"
+            setTextColor(Theme.TEXT_SECONDARY)
+            textSize = 13f
+            setPadding(UiKit.dp(this@SettingsActivity, 10f), UiKit.dp(this@SettingsActivity, 8f), UiKit.dp(this@SettingsActivity, 10f), UiKit.dp(this@SettingsActivity, 8f))
+            isClickable = true
+            setOnClickListener { dialog.dismiss() }
+        })
+
+        btnRow.addView(TextView(this).apply {
+            text = "从镜像更新"
+            setTextColor(Theme.ACCENT_ICE)
+            textSize = 13f
+            setPadding(UiKit.dp(this@SettingsActivity, 10f), UiKit.dp(this@SettingsActivity, 8f), UiKit.dp(this@SettingsActivity, 10f), UiKit.dp(this@SettingsActivity, 8f))
+            isClickable = true
+            setOnClickListener {
+                dialog.dismiss()
+                startDownload(info, useMirror = true)
             }
-            .setNegativeButton("稍后", null)
-            .create()
+        })
+
+        btnRow.addView(TextView(this).apply {
+            text = "更新"
+            setTextColor(Theme.BG_DEEP)
+            textSize = 13f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setPadding(UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 8f), UiKit.dp(this@SettingsActivity, 14f), UiKit.dp(this@SettingsActivity, 8f))
+            background = UiKit.roundedBg(Theme.ACCENT_ICE, UiKit.dp(this@SettingsActivity, Theme.R8).toFloat())
+            isClickable = true
+            setOnClickListener {
+                dialog.dismiss()
+                startDownload(info, useMirror = false)
+            }
+        })
+
+        root.addView(btnRow)
+
+        dialog.setContentView(root)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.window?.let { w ->
+            w.setBackgroundDrawableResource(android.R.color.transparent)
+            val dm = resources.displayMetrics
+            w.setLayout(
+                (dm.widthPixels * 0.86f).toInt().coerceAtMost(UiKit.dp(this@SettingsActivity, 340f)),
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT
+            )
+            w.setGravity(android.view.Gravity.CENTER)
+        }
         dialog.show()
+    }
+
+    private fun startDownload(info: com.sky.chaser.update.UpdateInfo, useMirror: Boolean) {
+        val asset = info.assets.firstOrNull { it.name.endsWith(".apk", true) }
+        if (asset == null) {
+            openExternal(if (useMirror) info.releaseUrl else info.releaseUrl)
+            return
+        }
+        if (!UpdateInstaller.canInstallPackages(this)) {
+            SkyDialog.show(
+                this,
+                "需要安装权限",
+                message = "请允许从本应用安装未知来源应用，然后重新点击更新。",
+                positive = "去授权",
+                onPositive = { UpdateInstaller.openInstallPermissionSettings(this) },
+                negative = "取消"
+            )
+            return
+        }
+
+        val target = File(cacheDir, "update.apk")
+        if (target.exists()) target.delete()
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(
+                UiKit.dp(this@SettingsActivity, 16f), UiKit.dp(this@SettingsActivity, 14f),
+                UiKit.dp(this@SettingsActivity, 16f), UiKit.dp(this@SettingsActivity, 14f)
+            )
+            background = UiKit.roundedBg(
+                Theme.BG_SURFACE,
+                UiKit.dp(this@SettingsActivity, Theme.R14).toFloat(),
+                Theme.SECONDARY_DEEP,
+                UiKit.dp(this@SettingsActivity, 1f)
+            )
+        }
+        val status = TextView(this).apply {
+            text = "正在下载..."
+            setTextColor(Theme.TEXT_PRIMARY)
+            textSize = 14f
+        }
+        root.addView(status)
+        dialog.setContentView(root)
+        dialog.setCancelable(false)
+        dialog.show()
+
+        val downloadUrl = if (useMirror) {
+            asset.downloadUrl.replace("github.com", "ghproxy.net/https://github.com")
+        } else {
+            asset.downloadUrl
+        }
+
+        Thread {
+            val ok = UpdateInstaller.downloadToFile(downloadUrl, target) { done, total ->
+                runOnUiThread {
+                    if (total > 0) {
+                        val pct = (done * 100 / total).toInt()
+                        status.text = "正在下载... $pct%"
+                    } else {
+                        status.text = "正在下载... ${done / 1024}KB"
+                    }
+                }
+            }
+            runOnUiThread {
+                dialog.dismiss()
+                if (ok && target.exists() && target.length() > 0) {
+                    UpdateInstaller.installApk(this, target)
+                } else {
+                    SkyDialog.show(
+                        this,
+                        "下载失败",
+                        message = "可尝试从镜像更新，或用浏览器打开 Release 页面。",
+                        positive = "打开网页",
+                        onPositive = { openExternal(info.releaseUrl) },
+                        negative = "取消"
+                    )
+                }
+            }
+        }.start()
     }
 
     private fun openExternal(url: String) {
@@ -290,7 +457,7 @@ class SettingsActivity : Activity() {
         if (requestCode == MainActivity.REQ_PROJECTION) {
             if (resultCode == RESULT_OK && data != null) {
                 PermissionChecker.markMediaProjectionGranted(this, true)
-                SkyChaserService.start(this)
+                // 只记录授权，不自动启动悬浮窗和采集
                 SkyChaserService.sendResult(this, resultCode, data)
             } else {
                 PermissionChecker.markMediaProjectionGranted(this, false)

@@ -10,7 +10,7 @@ object OverlaySettings {
 
     private const val PREFS = "sky_overlay_settings"
     private const val KEY_SETTINGS_VERSION = "settings_version"
-    private const val CURRENT_SETTINGS_VERSION = 4
+    private const val CURRENT_SETTINGS_VERSION = 5
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var saveRunnable: Runnable? = null
@@ -21,6 +21,15 @@ object OverlaySettings {
     @Volatile var drawName: Boolean = true
     @Volatile var drawStatus: Boolean = true
 
+    @Volatile var autoRun: Boolean = false
+    @Volatile var autoRunProgress: Int = 0
+    @Volatile var autoRunStatus: String = "未运行"
+
+    @Volatile var autoHeartFire: Boolean = false
+    @Volatile var autoDye: Boolean = false
+    @Volatile var autoBigFlower: Boolean = false
+    @Volatile var autoLight: Boolean = false
+
     @Volatile var captureFps: Int = 30
     @Volatile var captureScale: Float = 0.4f
     @Volatile var confidence: Float = 0.18f
@@ -28,14 +37,6 @@ object OverlaySettings {
     @Volatile var anchorYRatio: Float = 0.0f
     @Volatile var maxObjects: Int = 15
     @Volatile var panelAlpha: Float = 0.92f
-
-    // 自动手势
-    @Volatile var autoGestureEnabled: Boolean = false
-    @Volatile var autoGestureDye: Boolean = true
-    @Volatile var autoGestureFlower: Boolean = true
-    @Volatile var autoGestureCandle: Boolean = true
-    @Volatile var autoGestureWing: Boolean = true
-    @Volatile var winglessAccount: Boolean = false
 
     @Volatile var activeModelId: String = ""
     @Volatile var classEnabled: BooleanArray = BooleanArray(64) { true }
@@ -60,6 +61,12 @@ object OverlaySettings {
         drawName = p.getBoolean("draw_name", true)
         drawStatus = p.getBoolean("draw_status", true)
 
+        autoRun = p.getBoolean("auto_run", false)
+        autoHeartFire = p.getBoolean("auto_heart_fire", false)
+        autoDye = p.getBoolean("auto_dye", false)
+        autoBigFlower = p.getBoolean("auto_big_flower", false)
+        autoLight = p.getBoolean("auto_light", false)
+
         captureFps = p.getInt("capture_fps", 30).coerceIn(1, 30)
         captureScale = p.getFloat("capture_scale", 0.4f).coerceIn(0.2f, 1.0f)
         confidence = p.getFloat("confidence", 0.18f).coerceIn(0.05f, 0.90f)
@@ -67,13 +74,6 @@ object OverlaySettings {
         anchorYRatio = p.getFloat("anchor_y_ratio", 0.0f).coerceIn(0f, 0.5f)
         maxObjects = p.getInt("max_objects", 15).coerceIn(1, 30)
         panelAlpha = p.getFloat("panel_alpha", 0.92f).coerceIn(0.75f, 1.0f)
-
-        autoGestureEnabled = p.getBoolean("auto_gesture_enabled", false)
-        autoGestureDye = p.getBoolean("auto_gesture_dye", true)
-        autoGestureFlower = p.getBoolean("auto_gesture_flower", true)
-        autoGestureCandle = p.getBoolean("auto_gesture_candle", true)
-        autoGestureWing = p.getBoolean("auto_gesture_wing", true)
-        winglessAccount = p.getBoolean("wingless_account", false)
 
         activeModelId = p.getString("active_model_id", "") ?: ""
         for (i in 0 until 32) {
@@ -88,6 +88,11 @@ object OverlaySettings {
         drawRay = true
         drawName = true
         drawStatus = true
+        autoRun = false
+        autoHeartFire = false
+        autoDye = false
+        autoBigFlower = false
+        autoLight = false
         captureFps = 30
         captureScale = 0.4f
         confidence = 0.18f
@@ -95,12 +100,6 @@ object OverlaySettings {
         anchorYRatio = 0.0f
         maxObjects = 15
         panelAlpha = 0.92f
-        autoGestureEnabled = false
-        autoGestureDye = true
-        autoGestureFlower = true
-        autoGestureCandle = true
-        autoGestureWing = true
-        winglessAccount = false
         activeModelId = ""
         classEnabled = BooleanArray(64) { true }
     }
@@ -113,6 +112,11 @@ object OverlaySettings {
         ed.putBoolean("draw_ray", drawRay)
         ed.putBoolean("draw_name", drawName)
         ed.putBoolean("draw_status", drawStatus)
+        ed.putBoolean("auto_run", autoRun)
+        ed.putBoolean("auto_heart_fire", autoHeartFire)
+        ed.putBoolean("auto_dye", autoDye)
+        ed.putBoolean("auto_big_flower", autoBigFlower)
+        ed.putBoolean("auto_light", autoLight)
         ed.putInt("capture_fps", captureFps)
         ed.putFloat("capture_scale", captureScale)
         ed.putFloat("confidence", confidence)
@@ -120,12 +124,6 @@ object OverlaySettings {
         ed.putFloat("anchor_y_ratio", anchorYRatio)
         ed.putInt("max_objects", maxObjects)
         ed.putFloat("panel_alpha", panelAlpha)
-        ed.putBoolean("auto_gesture_enabled", autoGestureEnabled)
-        ed.putBoolean("auto_gesture_dye", autoGestureDye)
-        ed.putBoolean("auto_gesture_flower", autoGestureFlower)
-        ed.putBoolean("auto_gesture_candle", autoGestureCandle)
-        ed.putBoolean("auto_gesture_wing", autoGestureWing)
-        ed.putBoolean("wingless_account", winglessAccount)
         ed.putString("active_model_id", activeModelId)
         for (i in 0 until minOf(32, classEnabled.size)) {
             ed.putBoolean("cls_$i", classEnabled[i])
@@ -176,6 +174,13 @@ object OverlaySettings {
         if (idx !in classEnabled.indices) return
         classEnabled[idx] = enabled
         saveAsync(c)
+        notifyChanged()
+    }
+
+    fun setAutoRun(c: Context, running: Boolean, progress: Int, status: String) {
+        autoRun = running
+        autoRunProgress = progress.coerceIn(0, 100)
+        autoRunStatus = status
         notifyChanged()
     }
 }

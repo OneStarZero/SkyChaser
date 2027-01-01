@@ -1,17 +1,25 @@
 package com.sky.chaser.update
 
-import com.sky.chaser.core.AppLogger
+import com.sky.chaser.config.FallbackEnvConfig
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class UpdateInfo(
-    val hasUpdate: Boolean,
-    val currentVersion: String,
     val latestTag: String,
+    val currentVersion: String,
     val releaseUrl: String,
-    val releaseNotes: String
+    val releaseNotes: String,
+    val hasUpdate: Boolean,
+    val assets: List<ReleaseAsset>
+)
+
+data class ReleaseAsset(
+    val name: String,
+    val downloadUrl: String,
+    val size: Long
 )
 
 sealed class UpdateResult {
@@ -21,94 +29,155 @@ sealed class UpdateResult {
 
 object UpdateChecker {
 
-    private const val TAG = "UpdateChecker"
-    private const val API_URL = "https://api.github.com/repos/OneStarZero/SkyChaser/releases/latest"
-    private const val RELEASES_URL = "https://github.com/OneStarZero/SkyChaser/releases"
+    private const val MIRROR_API =
+        "https://api.github.com/repos/OneStarZero/SkyChaser/releases/latest"
 
-    private val checking = AtomicBoolean(false)
-
-    fun check(currentVersion: String): UpdateResult {
-        if (!checking.compareAndSet(false, true)) {
-            return UpdateResult.Error("正在检查更新，请稍候")
-        }
+    fun check(currentVersion: String, useMirror: Boolean = false): UpdateResult {
         var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
+        return try {
+            val apiUrl = if (useMirror) MIRROR_API else FallbackEnvConfig.FALLBACK_UPDATE_URL
+            val url = URL(apiUrl)
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 8000
-                useCaches = false
+                setRequestProperty("User-Agent", FallbackEnvConfig.FALLBACK_USER_AGENT)
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "SkyChaser")
             }
-
             val code = conn.responseCode
-            if (code != 200) {
-                runCatching { conn.errorStream?.close() }
-                AppLogger.w(TAG, "HTTP $code")
-                return UpdateResult.Error("HTTP $code")
+            if (code !in 200..299) {
+                return UpdateResult.Error("网络请求失败 ($code)")
             }
 
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val json = JSONObject(body)
-            val tag = json.optString("tag_name", "").trim().removePrefix("v")
-            if (tag.isEmpty()) return UpdateResult.Error("解析版本失败")
+            val body = BufferedReader(conn.inputStream.reader()).use { it.readText() }
+            val obj = JSONObject(body)
 
-            val htmlUrl = json.optString("html_url", "").trim().ifBlank { RELEASES_URL }
-            val notes = json.optString("body", "").trim()
+            if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) {
+                return UpdateResult.Error("当前没有正式版本")
+            }
 
-            val hasUpdate = compareVersion(tag, currentVersion) > 0
-            return UpdateResult.Success(
+            val tag = obj.optString("tag_name", "")
+            val htmlUrl = obj.optString("html_url", "")
+            val notes = obj.optString("body", "")
+
+            val assets = mutableListOf<ReleaseAsset>()
+            val arr = obj.optJSONArray("assets")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val a = arr.getJSONObject(i)
+                    assets.add(
+                        ReleaseAsset(
+                            name = a.optString("name", ""),
+                            downloadUrl = a.optString("browser_download_url", ""),
+                            size = a.optLong("size", 0L)
+                        )
+                    )
+                }
+            }
+
+            val hasUpdate = compareVersion(currentVersion, tag) > 0
+            UpdateResult.Success(
                 UpdateInfo(
-                    hasUpdate = hasUpdate,
-                    currentVersion = currentVersion,
                     latestTag = tag,
+                    currentVersion = currentVersion,
                     releaseUrl = htmlUrl,
-                    releaseNotes = notes
+                    releaseNotes = notes,
+                    hasUpdate = hasUpdate,
+                    assets = assets
                 )
             )
         } catch (t: Throwable) {
-            AppLogger.e(TAG, "检查更新失败: ${t.message}", t)
-            return UpdateResult.Error(t.message ?: "网络错误")
+            UpdateResult.Error("检测更新失败，请检查网络连接")
         } finally {
-            checking.set(false)
             runCatching { conn?.disconnect() }
         }
     }
 
-    /**
-     * 比较版本号：仅按数字段逐段比较，非数字后缀（如 alpha/beta）忽略。
-     * 例如 0.0.2 > 0.0.1-alpha，0.0.1-alpha 与 0.0.1 视为相同数字版本。
-     */
-    private fun compareVersion(a: String, b: String): Int {
-        var ia = 0
-        var ib = 0
-        val na = a.length
-        val nb = b.length
-
-        while (ia < na || ib < nb) {
-            while (ia < na && (a[ia] < '0' || a[ia] > '9')) ia++
-            while (ib < nb && (b[ib] < '0' || b[ib] > '9')) ib++
-
-            var va = 0
-            var hasA = false
-            while (ia < na && a[ia] in '0'..'9') {
-                hasA = true
-                va = va * 10 + (a[ia] - '0')
-                ia++
+    fun checkList(currentVersion: String, useMirror: Boolean = false): UpdateResult {
+        var conn: HttpURLConnection? = null
+        return try {
+            val listUrl = if (useMirror) {
+                "https://api.github.com/repos/OneStarZero/SkyChaser/releases"
+            } else {
+                "https://api.github.com/repos/OneStarZero/SkyChaser/releases"
+            }
+            val url = URL(listUrl)
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", FallbackEnvConfig.FALLBACK_USER_AGENT)
+                setRequestProperty("Accept", "application/vnd.github+json")
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                return UpdateResult.Error("网络请求失败 ($code)")
             }
 
-            var vb = 0
-            var hasB = false
-            while (ib < nb && b[ib] in '0'..'9') {
-                hasB = true
-                vb = vb * 10 + (b[ib] - '0')
-                ib++
+            val body = BufferedReader(conn.inputStream.reader()).use { it.readText() }
+            val array = JSONArray(body)
+            var latest: JSONObject? = null
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                if (item.optBoolean("draft", false)) continue
+                if (item.optBoolean("prerelease", false)) continue
+                latest = item
+                break
+            }
+            if (latest == null) return UpdateResult.Error("暂未找到正式版本发行")
+
+            val tag = latest.optString("tag_name", "")
+            val htmlUrl = latest.optString("html_url", "")
+            val notes = latest.optString("body", "")
+            val assets = mutableListOf<ReleaseAsset>()
+            val arr = latest.optJSONArray("assets")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val a = arr.getJSONObject(i)
+                    assets.add(
+                        ReleaseAsset(
+                            name = a.optString("name", ""),
+                            downloadUrl = a.optString("browser_download_url", ""),
+                            size = a.optLong("size", 0L)
+                        )
+                    )
+                }
             }
 
-            if (!hasA && !hasB) break
-            if (va != vb) return va.compareTo(vb)
+            val hasUpdate = compareVersion(currentVersion, tag) > 0
+            UpdateResult.Success(
+                UpdateInfo(
+                    latestTag = tag,
+                    currentVersion = currentVersion,
+                    releaseUrl = htmlUrl,
+                    releaseNotes = notes,
+                    hasUpdate = hasUpdate,
+                    assets = assets
+                )
+            )
+        } catch (t: Throwable) {
+            UpdateResult.Error("检测更新失败，请检查网络连接")
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun compareVersion(current: String, latest: String): Int {
+        val a = parseVersion(current)
+        val b = parseVersion(latest)
+        val max = maxOf(a.size, b.size)
+        for (i in 0 until max) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (y > x) return 1
+            if (y < x) return -1
         }
         return 0
+    }
+
+    private fun parseVersion(v: String): List<Int> {
+        if (v.isBlank()) return listOf(0, 0, 0)
+        val clean = v.trim().removePrefix("v").removePrefix("V").substringBefore("-")
+        return clean.split(".").map { it.toIntOrNull() ?: 0 }
     }
 }

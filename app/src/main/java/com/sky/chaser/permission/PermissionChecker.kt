@@ -2,7 +2,6 @@ package com.sky.chaser.permission
 
 import android.Manifest
 import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import com.sky.chaser.gesture.SkyAccessibilityService
 
 object PermissionChecker {
 
@@ -18,7 +16,6 @@ object PermissionChecker {
     const val KEY_MEDIA_PROJECTION = "media_projection"
     const val KEY_NOTIFICATION = "notification"
     const val KEY_ACCESSIBILITY = "accessibility"
-    const val KEY_BATTERY = "battery"
 
     const val PREFS_NAME = "sky_chaser_prefs"
     const val KEY_MEDIA_PROJECTION_GRANTED = "media_projection_granted"
@@ -28,8 +25,7 @@ object PermissionChecker {
             overlay = canDrawOverlays(context),
             mediaProjection = hasMediaProjectionConsent(context),
             notification = hasNotificationPermission(context),
-            accessibility = isAccessibilityServiceEnabled(context),
-            batteryOptimization = isIgnoringBatteryOptimizations(context)
+            accessibility = isAccessibilityServiceEnabled(context)
         )
     }
 
@@ -56,32 +52,17 @@ object PermissionChecker {
         }
 
     fun isAccessibilityServiceEnabled(c: Context): Boolean {
+        val expected = "${c.packageName}/com.sky.chaser.gesture.SkyAccessibilityService"
         val enabled = Settings.Secure.getString(
             c.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        )
-        if (enabled.isNullOrBlank()) return false
-
-        val component = ComponentName(c.packageName, SkyAccessibilityService::class.java.name)
-        val full = component.flattenToString()
-        val short = component.flattenToShortString()
-        val fullClass = "${c.packageName}/${SkyAccessibilityService::class.java.name}"
-
-        return enabled.split(':').any { item ->
-            item.equals(full, ignoreCase = true) ||
-                item.equals(short, ignoreCase = true) ||
-                item.equals(fullClass, ignoreCase = true) ||
-                item.endsWith("/${SkyAccessibilityService::class.java.name}", ignoreCase = true)
-        }
+        ) ?: return false
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
     fun isIgnoringBatteryOptimizations(c: Context): Boolean {
-        return try {
-            val pm = c.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            pm?.isIgnoringBatteryOptimizations(c.packageName) ?: false
-        } catch (_: Throwable) {
-            false
-        }
+        val pm = c.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(c.packageName)
     }
 
     fun openOverlaySettings(c: Context) {
@@ -89,7 +70,7 @@ object PermissionChecker {
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${c.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        safeStart(c, intent)
+        c.startActivity(intent)
     }
 
     fun openNotificationSettings(c: Context) {
@@ -97,39 +78,35 @@ object PermissionChecker {
             putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        safeStart(c, intent)
+        c.startActivity(intent)
     }
 
     fun openAccessibilitySettings(c: Context) {
         val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        safeStart(c, intent)
+        c.startActivity(intent)
     }
 
     fun openBatteryOptimizationSettings(c: Context) {
-        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        safeStart(c, intent)
-    }
-
-    fun openAppDetailsSettings(c: Context) {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${c.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        safeStart(c, intent)
-    }
-
-    private fun safeStart(c: Context, intent: Intent) {
-        val ok = runCatching { c.startActivity(intent) }.isSuccess
-        if (!ok) {
-            runCatching {
+        if (isIgnoringBatteryOptimizations(c)) return
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:${c.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            c.startActivity(intent)
+        } catch (e: Exception) {
+            try {
                 c.startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:${c.packageName}")
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
+            } catch (e2: Exception) {
+                val detail = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${c.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                c.startActivity(detail)
             }
         }
     }
