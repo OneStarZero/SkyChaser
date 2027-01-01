@@ -42,5 +42,3 @@ google-services.json
 # Android Profiling
 *.hprof
 
-# ncnn 由 CI 构建生成，不提交
-app/src/main/cpp/ncnn/
