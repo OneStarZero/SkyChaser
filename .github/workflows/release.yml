@@ -18,7 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - name: Checkout Source
@@ -99,57 +99,15 @@ jobs:
           mkdir -p .build_tmp
           tar -C . --exclude='.git' --exclude='.gradle' --exclude='build' --exclude='app/build' --exclude='.build_tmp' --exclude='out' --exclude='out_apks' -cf - . | tar -C .build_tmp -xf -
 
-      - name: Install NDK
+      - name: Verify NCNN prebuilt
         shell: bash
         run: |
           set -e
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKM=$(find "$SDK" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
-          (yes || true) | "$SDKM" "ndk;26.1.10909125" > /dev/null
-          ls -d "$SDK/ndk/26.1.10909125"
-
-      - name: Build ncnn for arm64-v8a and armeabi-v7a
-        shell: bash
-        run: |
-          set -e
-          NDK_DIR="${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk/26.1.10909125}"
-          cd "$RUNNER_TEMP"
-          rm -rf ncnn-src
-          git clone --depth 1 https://github.com/Tencent/ncnn.git ncnn-src
-
-          mkdir -p "$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn/include"
-
-          for ABI in arm64-v8a armeabi-v7a; do
-            BDIR="ncnn-build-${ABI}"
-            IDIR="ncnn-install-${ABI}"
-            rm -rf "$BDIR" "$IDIR"
-            cmake -S ncnn-src -B "$BDIR" \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI="$ABI" \
-              -DANDROID_PLATFORM=android-28 \
-              -DANDROID_STL=c++_shared \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DNCNN_VULKAN=OFF \
-              -DNCNN_BUILD_TOOLS=OFF \
-              -DNCNN_BUILD_EXAMPLES=OFF \
-              -DNCNN_BUILD_BENCHMARK=OFF \
-              -DNCNN_BUILD_TESTS=OFF \
-              -DNCNN_PYTHON=OFF \
-              -DNCNN_OPENMP=OFF \
-              -DNCNN_SHARED_LIB=OFF \
-              -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/$IDIR"
-            cmake --build "$BDIR" --parallel
-            cmake --install "$BDIR"
-
-            DST="$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn/$ABI"
-            mkdir -p "$DST/lib"
-            cp -r "$RUNNER_TEMP/$IDIR/include/ncnn" \
-              "$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn/include/"
-            cp "$RUNNER_TEMP/$IDIR/lib/libncnn.a" "$DST/lib/"
-            ls -lh "$DST/lib/libncnn.a"
-          done
-
-          ls -R "$GITHUB_WORKSPACE/.build_tmp/app/src/main/cpp/ncnn" | head -60
+          ROOT=".build_tmp/app/src/main/cpp/ncnn"
+          test -f "$ROOT/include/ncnn/net.h"
+          test -f "$ROOT/arm64-v8a/lib/libncnn.a"
+          test -f "$ROOT/armeabi-v7a/lib/libncnn.a"
+          find "$ROOT" -maxdepth 3 -type f | sort | head -40
 
       - name: Inject compression and signing config
         shell: bash
