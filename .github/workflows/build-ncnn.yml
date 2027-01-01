@@ -1,0 +1,33 @@
+name: Build NCNN
+on: workflow_dispatch
+jobs:
+  ncnn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ncnn without Vulkan
+        run: |
+          set -e
+          git clone --depth 1 --branch 20261020 https://github.com/Tencent/ncnn.git
+          for ABI in arm64-v8a armeabi-v7a; do
+            cmake -S ncnn -B b-$ABI -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+              -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-24 \
+              -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/out/$ABI \
+              -DNCNN_VULKAN=OFF -DNCNN_OPENMP=ON -DNCNN_SHARED_LIB=OFF \
+              -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF -DNCNN_BUILD_BENCHMARK=OFF
+            cmake --build b-$ABI -j4
+            cmake --install b-$ABI
+          done
+          D=app/src/main/cpp/ncnn
+          rm -rf $D
+          mkdir -p $D/include $D/arm64-v8a/lib $D/armeabi-v7a/lib
+          cp -r out/arm64-v8a/include/ncnn $D/include/
+          cp out/arm64-v8a/lib/libncnn.a $D/arm64-v8a/lib/
+          cp out/armeabi-v7a/lib/libncnn.a $D/armeabi-v7a/lib/
+          grep -n "NCNN_VULKAN" $D/include/ncnn/platform.h
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ncnn-prebuilt
+          path: app/src/main/cpp/ncnn

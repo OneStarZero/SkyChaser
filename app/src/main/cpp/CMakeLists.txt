@@ -11,3 +11,6 @@ set(NCNN_LIB ${NCNN_ROOT}/${ANDROID_ABI}/lib/libncnn.a)
 add_library(sky_ncnn SHARED yolo_ncnn.cpp)
 target_include_directories(sky_ncnn PRIVATE ${NCNN_INCLUDE})
 target_link_libraries(sky_ncnn PRIVATE ${NCNN_LIB} android log jnigraphics)
+
+target_compile_options(sky_ncnn PRIVATE -fopenmp)
+target_link_libraries(sky_ncnn PRIVATE -fopenmp -static-openmp)
