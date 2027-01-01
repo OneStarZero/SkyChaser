@@ -3,13 +3,12 @@ name: SkyChaser Release Build
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'docs/**']
 
 concurrency:
-  group: skychaser-release-${{ github.ref_name }}
+  group: skychaser-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -18,10 +17,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
 
     steps:
-      - name: Checkout Source
+      - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -34,102 +33,68 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: false
 
-      - name: Extract Project and Version
+      - name: Read version
         id: meta
         shell: bash
         run: |
           set -e
-          PROJECT_NAME="SkyChaser"
+          get() { grep -E "^$1=" version.properties 2>/dev/null | head -1 | cut -d= -f2- | tr -d '[:space:]' || true; }
+          MAJOR=$(get VERSION_MAJOR); MINOR=$(get VERSION_MINOR); PATCH=$(get VERSION_PATCH)
+          SUFFIX=$(get VERSION_SUFFIX)
+          VERSION="${MAJOR:-0}.${MINOR:-0}.${PATCH:-0}${SUFFIX}"
+          PROJECT="SkyChaser"
           if [ -f settings.gradle.kts ]; then
             N=$(grep -oP 'rootProject\.name\s*=\s*"\K[^"]+' settings.gradle.kts | head -1 || true)
-            [ -n "$N" ] && PROJECT_NAME="$N"
+            [ -n "$N" ] && PROJECT="$N"
           elif [ -f settings.gradle ]; then
             N=$(grep -oP "rootProject\.name\s*=\s*['\"]\K[^'\"]+" settings.gradle | head -1 || true)
-            [ -n "$N" ] && PROJECT_NAME="$N"
+            [ -n "$N" ] && PROJECT="$N"
           fi
-          MAJOR=0; MINOR=0; PATCH=0; SUFFIX=""; CODE=1
-          if [ -f version.properties ]; then
-            while IFS='=' read -r k v; do
-              case "$k" in
-                VERSION_MAJOR) MAJOR="$v" ;;
-                VERSION_MINOR) MINOR="$v" ;;
-                VERSION_PATCH) PATCH="$v" ;;
-                VERSION_SUFFIX) SUFFIX="$v" ;;
-                VERSION_CODE) CODE="$v" ;;
-              esac
-            done < version.properties
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$VERSION" ]]; then
+            echo "::warning::Tag ${GITHUB_REF_NAME} does not match version.properties (${VERSION})"
           fi
-          MAJOR=$(printf '%s' "$MAJOR" | tr -d '[:space:]')
-          MINOR=$(printf '%s' "$MINOR" | tr -d '[:space:]')
-          PATCH=$(printf '%s' "$PATCH" | tr -d '[:space:]')
-          SUFFIX=$(printf '%s' "$SUFFIX" | tr -d '[:space:]')
-          CODE=$(printf '%s' "$CODE" | tr -d '[:space:]')
-          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}${SUFFIX}"
-          CREATE_RELEASE="false"
-          if [ -z "$SUFFIX" ]; then
-            CREATE_RELEASE="true"
-          fi
-          echo "project=${PROJECT_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
-          echo "suffix=${SUFFIX}" >> "$GITHUB_OUTPUT"
-          echo "create_release=${CREATE_RELEASE}" >> "$GITHUB_OUTPUT"
-
-      - name: Decode Keystore
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          set -e
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Missing KEYSTORE_BASE64 secret"
-            exit 1
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          ls -lh "$RUNNER_TEMP/release.keystore"
-
-      - name: Prepare Build Copy
-        shell: bash
-        run: |
-          set -e
-          rm -rf .build_tmp
-          mkdir -p .build_tmp
-          tar -C . --exclude='.git' --exclude='.gradle' --exclude='build' --exclude='app/build' --exclude='.build_tmp' --exclude='out' --exclude='out_apks' -cf - . | tar -C .build_tmp -xf -
+          {
+            echo "project=$PROJECT"
+            echo "version=$VERSION"
+            if [ -z "$SUFFIX" ]; then echo "release=true"; else echo "release=false"; fi
+          } >> "$GITHUB_OUTPUT"
 
       - name: Verify NCNN prebuilt
         shell: bash
         run: |
           set -e
-          ROOT=".build_tmp/app/src/main/cpp/ncnn"
-          test -f "$ROOT/include/ncnn/net.h"
-          test -f "$ROOT/arm64-v8a/lib/libncnn.a"
-          test -f "$ROOT/armeabi-v7a/lib/libncnn.a"
-          find "$ROOT" -maxdepth 3 -type f | sort | head -40
+          R=app/src/main/cpp/ncnn
+          for f in "$R/include/ncnn/net.h" "$R/arm64-v8a/lib/libncnn.a" "$R/armeabi-v7a/lib/libncnn.a"; do
+            [ -f "$f" ] && echo "OK $f" || { echo "MISSING $f"; exit 1; }
+          done
+          grep -Eq '^#define NCNN_VULKAN 0' "$R/include/ncnn/platform.h" \
+            || { echo "ncnn headers still have Vulkan enabled"; exit 1; }
 
-      - name: Inject compression and signing config
+      - name: Decode keystore
         shell: bash
-        working-directory: .build_tmp
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           set -e
-          GRADLE_FILE=""
-          if [ -f app/build.gradle.kts ]; then
-            GRADLE_FILE="app/build.gradle.kts"
-          elif [ -f app/build.gradle ]; then
-            GRADLE_FILE="app/build.gradle"
-          else
-            echo "No app/build.gradle found"
-            exit 1
+          [ -n "$KEYSTORE_BASE64" ] || { echo "Missing KEYSTORE_BASE64 secret"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Apply release config
+        shell: bash
+        run: |
+          set -e
+          G=""
+          [ -f app/build.gradle.kts ] && G=app/build.gradle.kts
+          [ -z "$G" ] && [ -f app/build.gradle ] && G=app/build.gradle
+          [ -n "$G" ] || { echo "No app/build.gradle found"; exit 1; }
+          sed -i -E 's/isMinifyEnabled[[:space:]]*=[[:space:]]*(true|false)/isMinifyEnabled = true/g' "$G"
+          sed -i -E 's/isShrinkResources[[:space:]]*=[[:space:]]*(true|false)/isShrinkResources = true/g' "$G"
+          if ! grep -q "lint {" "$G"; then
+            sed -i '0,/android {/s//android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' "$G"
           fi
-          sed -i -E 's/isMinifyEnabled[[:space:]]*=[[:space:]]*(true|false)/isMinifyEnabled = true/g' "$GRADLE_FILE"
-          sed -i -E 's/isShrinkResources[[:space:]]*=[[:space:]]*(true|false)/isShrinkResources = true/g' "$GRADLE_FILE"
-          if ! grep -q "lint {" "$GRADLE_FILE"; then
-            sed -i '0,/android {/s//android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' "$GRADLE_FILE"
-          fi
-          if ! grep -q "packaging {" "$GRADLE_FILE"; then
-            sed -i '0,/android {/s//android {\n    packaging {\n        resources {\n            excludes += setOf(\n                "META-INF\/*.version", "META-INF\/*.md", "META-INF\/*.txt", "META-INF\/*.properties",\n                "META-INF\/AL2.0", "META-INF\/LGPL2.1", "META-INF\/LICENSE*", "META-INF\/NOTICE*",\n                "kotlin-tooling-metadata.json", "**\/*.kotlin_module", "**\/*.kotlin_metadata",\n                "**\/*.kotlin_builtins", "**\/DebugProbesKt.bin", "**\/*.map"\n            )\n        }\n    }/' "$GRADLE_FILE"
+          if ! grep -q "packaging {" "$G"; then
+            sed -i '0,/android {/s//android {\n    packaging {\n        resources {\n            excludes += setOf(\n                "META-INF\/*.version", "META-INF\/*.md", "META-INF\/*.txt", "META-INF\/*.properties",\n                "META-INF\/AL2.0", "META-INF\/LGPL2.1", "META-INF\/LICENSE*", "META-INF\/NOTICE*",\n                "kotlin-tooling-metadata.json", "**\/*.kotlin_module", "**\/*.kotlin_metadata",\n                "**\/*.kotlin_builtins", "**\/DebugProbesKt.bin", "**\/*.map"\n            )\n        }\n    }/' "$G"
           fi
           cat >> app/proguard-rules.pro <<'PROGUARD'
           -assumenosideeffects class android.util.Log {
@@ -148,7 +113,8 @@ jobs:
           -dontwarn **
           -repackageclasses 'o'
           PROGUARD
-          cat >> gradle.properties <<'PROPS'
+          mkdir -p "$GRADLE_USER_HOME"
+          cat >> "$GRADLE_USER_HOME/gradle.properties" <<'PROPS'
           android.enableR8.fullMode=true
           android.nonTransitiveRClass=true
           android.useAndroidX=true
@@ -156,13 +122,12 @@ jobs:
           org.gradle.parallel=true
           org.gradle.caching=true
           org.gradle.configuration-cache=true
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           kotlin.compiler.execution.strategy=in-process
           PROPS
 
-      - name: Build Release APK
+      - name: Build release APK
         shell: bash
-        working-directory: .build_tmp
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -170,10 +135,8 @@ jobs:
         run: |
           set -e
           chmod +x gradlew
-          sed -i '1s|^#!.*|#!/usr/bin/env bash|' gradlew
           ./gradlew :app:assembleRelease \
-            --no-daemon \
-            --stacktrace \
+            --no-daemon --stacktrace \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -183,55 +146,45 @@ jobs:
             -PSKY_KEY_ALIAS="$KEY_ALIAS" \
             -PSKY_KEY_PASSWORD="$KEY_PASSWORD"
 
-      - name: Collect APK and Mapping
+      - name: Collect and verify outputs
         shell: bash
         run: |
           set -e
-          PROJECT="${{ steps.meta.outputs.project }}"
-          VERSION="${{ steps.meta.outputs.version }}"
+          N="${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}"
           mkdir -p out_apks
-          APK=$(find .build_tmp/app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
-          [ -z "$APK" ] && { echo "No APK produced"; exit 1; }
-          cp "$APK" "out_apks/${PROJECT}-${VERSION}.apk"
-          MAPPING=".build_tmp/app/build/outputs/mapping/release/mapping.txt"
-          if [ -f "$MAPPING" ]; then
-            cp "$MAPPING" "out_apks/${PROJECT}-${VERSION}-mapping.txt"
-          fi
+          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          [ -n "$APK" ] || { echo "No APK produced"; exit 1; }
+          cp "$APK" "out_apks/$N.apk"
+          M=app/build/outputs/mapping/release/mapping.txt
+          [ -f "$M" ] && cp "$M" "out_apks/$N-mapping.txt" || true
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$APKSIGNER" verify --print-certs "out_apks/$N.apk" | head -3
+          (cd out_apks && sha256sum "$N.apk" > "$N.apk.sha256" && cat "$N.apk.sha256")
           ls -lh out_apks
 
-      - name: Upload APK Artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-apk
-          path: out_apks/*.apk
+          name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}
+          path: out_apks/*
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
-      - name: Upload Mapping Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.meta.outputs.project }}-${{ steps.meta.outputs.version }}-mapping
-          path: out_apks/*-mapping.txt
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Create or Update GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.create_release == 'true'
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.release == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PROJECT: ${{ steps.meta.outputs.project }}
         run: |
           set -e
-          TAG="${GITHUB_REF_NAME}"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "${PROJECT} ${TAG}" --generate-notes
-          fi
-          gh release upload "$TAG" out_apks/*.apk --clobber
+          TAG="$GITHUB_REF_NAME"
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "$PROJECT $TAG" --generate-notes
+          gh release upload "$TAG" out_apks/*.apk out_apks/*.sha256 --clobber
 
-      - name: Cleanup
+      - name: Remove keystore
         if: always()
         shell: bash
-        run: |
-          rm -f "$RUNNER_TEMP/release.keystore"
-          rm -rf .build_tmp
+        run: rm -f "$RUNNER_TEMP/release.keystore"
