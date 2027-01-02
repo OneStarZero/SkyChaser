@@ -7,6 +7,12 @@ import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class ReleaseAsset(
+    val name: String,
+    val downloadUrl: String,
+    val size: Long
+)
+
 data class UpdateInfo(
     val latestTag: String,
     val currentVersion: String,
@@ -14,12 +20,6 @@ data class UpdateInfo(
     val releaseNotes: String,
     val hasUpdate: Boolean,
     val assets: List<ReleaseAsset>
-)
-
-data class ReleaseAsset(
-    val name: String,
-    val downloadUrl: String,
-    val size: Long
 )
 
 sealed class UpdateResult {
@@ -51,7 +51,6 @@ object UpdateChecker {
 
             val body = BufferedReader(conn.inputStream.reader()).use { it.readText() }
             val obj = JSONObject(body)
-
             if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) {
                 return UpdateResult.Error("当前没有正式版本")
             }
@@ -86,7 +85,7 @@ object UpdateChecker {
                     assets = assets
                 )
             )
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             UpdateResult.Error("检测更新失败，请检查网络连接")
         } finally {
             runCatching { conn?.disconnect() }
@@ -155,7 +154,7 @@ object UpdateChecker {
                     assets = assets
                 )
             )
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             UpdateResult.Error("检测更新失败，请检查网络连接")
         } finally {
             runCatching { conn?.disconnect() }

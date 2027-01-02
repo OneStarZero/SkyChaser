@@ -53,7 +53,15 @@ class FloatMenuView(private val context: Context) {
 
     private var baseX = 16
     private var baseY = 96
+fun enterAutoFireMode() {
+    mainPanel?.visibility = View.GONE
+    settingsPanel?.visibility = View.GONE
+    ball?.visibility = View.GONE
+}
 
+fun exitAutoFireMode() {
+    ball?.visibility = View.VISIBLE
+}
     fun attach() {
         if (root != null) return
         AppLogger.init(context)

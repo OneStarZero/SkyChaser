@@ -3,7 +3,6 @@ package com.sky.chaser.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.view.Gravity
@@ -26,9 +25,7 @@ import com.sky.chaser.core.UiKit
 import com.sky.chaser.permission.PermissionChecker
 import com.sky.chaser.service.SkyChaserService
 import com.sky.chaser.update.UpdateChecker
-import com.sky.chaser.update.UpdateInstaller
 import com.sky.chaser.update.UpdateResult
-import java.io.File
 
 class MainActivity : Activity() {
 
@@ -78,9 +75,7 @@ class MainActivity : Activity() {
                 UiKit.dp(this@MainActivity, 52f), UiKit.dp(this@MainActivity, 52f)
             )
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageBitmap(
-                runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_launcher) }.getOrNull()
-            )
+            setImageResource(R.mipmap.ic_launcher)
             setBackgroundResource(0)
         }
         headerRow.addView(iconView)
