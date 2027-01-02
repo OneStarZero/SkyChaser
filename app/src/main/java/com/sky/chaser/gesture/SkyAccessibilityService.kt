@@ -19,7 +19,6 @@ class SkyAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // 仅用于手势派发，不读取界面节点
     }
 
     override fun onInterrupt() {
@@ -35,6 +34,10 @@ class SkyAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    fun click(x: Float, y: Float, durationMs: Long = 72L): Boolean {
+        return dispatchLine(x, y, x + 0.1f, y, durationMs)
     }
 
     private fun dispatchLine(
@@ -67,23 +70,20 @@ class SkyAccessibilityService : AccessibilityService() {
         private const val TAG = "SkyAccessibility"
 
         @Volatile
-        private var instance: SkyAccessibilityService? = null
+        internal var instance: SkyAccessibilityService? = null
 
         fun isReady(): Boolean = instance != null
 
-        // 原来 36ms，放慢 10 倍
         fun tap(x: Float, y: Float, durationMs: Long = 72L): Boolean {
             val svc = instance ?: return false
-            return svc.dispatchLine(x, y, x + 0.1f, y, durationMs)
+            return svc.click(x, y, durationMs)
         }
 
-        // 原来 650ms，放慢 10 倍
         fun longPress(x: Float, y: Float, durationMs: Long = 1300L): Boolean {
             val svc = instance ?: return false
-            return svc.dispatchLine(x, y, x + 0.1f, y, durationMs)
+            return svc.click(x, y, durationMs)
         }
 
-        // 原来 260ms，放慢 10 倍
         fun swipe(
             x1: Float, y1: Float,
             x2: Float, y2: Float,

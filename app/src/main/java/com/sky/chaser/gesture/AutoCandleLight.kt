@@ -20,12 +20,11 @@ object AutoCandleLight {
         if (now - lastClickMs < minIntervalMs) return
         lastClickMs = now
 
-        val svc = SkyAccessibilityService.instance
-        if (svc == null) {
+        if (!SkyAccessibilityService.isReady()) {
             AppLogger.w("AutoCandleLight", "无障碍未开启，跳过自动点火")
             return
         }
-        svc.click(x, y, 40L)
+        SkyAccessibilityService.tap(x, y, 72L)
     }
 
     fun stop() {
@@ -33,4 +32,6 @@ object AutoCandleLight {
             handler.removeCallbacksAndMessages(null)
         }
     }
+
+    fun isRunning(): Boolean = running.get()
 }

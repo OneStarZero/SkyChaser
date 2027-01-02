@@ -7,12 +7,6 @@ import com.sky.chaser.core.AppLogger
 import com.sky.chaser.core.OverlaySettings
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * 自动跑图：
- * - 按路线逐步派发手势并刷新进度/状态
- * - 开启跑图时自动开启自动点火
- * - 长时间无目标视为迷路，右上角双击回遇境
- */
 object AutoRunMap {
 
     private const val TAG = "AutoRunMap"
@@ -28,15 +22,13 @@ object AutoRunMap {
 
     fun start(context: Context) {
         if (!running.compareAndSet(false, true)) return
-        val svc = SkyAccessibilityService.instance
-        if (svc == null) {
+        if (!SkyAccessibilityService.isReady()) {
             running.set(false)
             AppLogger.w(TAG, "无障碍未开启，无法自动跑图")
             return
         }
         AppLogger.i(TAG, "start")
 
-        // 开启跑图时自动开启自动点火
         OverlaySettings.autoLight = true
         OverlaySettings.notifyChanged()
         OverlaySettings.saveAsync(context)
@@ -81,23 +73,17 @@ object AutoRunMap {
 
     fun isRunning(): Boolean = running.get()
 
-    /**
-     * 每次检测到目标时由 SkyChaserService 调用，刷新“最后一次看到目标”的时间。
-     */
     fun notifyTargetSeen() {
         lastTargetSeenMs = System.currentTimeMillis()
     }
 
-    /**
-     * 检测结果为空或长时间没有可交互目标时调用，超时后回遇境。
-     */
     fun onFrame(context: Context, hasActionableTarget: Boolean) {
         if (!running.get()) return
         if (hasActionableTarget) {
             lastTargetSeenMs = System.currentTimeMillis()
             return
         }
-        val svc = SkyAccessibilityService.instance ?: return
+        if (!SkyAccessibilityService.isReady()) return
         val now = System.currentTimeMillis()
         if (now - lastTargetSeenMs < LOST_TIMEOUT_MS) return
         if (now - lastHomeTapMs < HOME_COOLDOWN_MS) return
@@ -111,9 +97,9 @@ object AutoRunMap {
         val x = dm.widthPixels - 40f * dm.density
         val y = 40f * dm.density + statusBarHeight(context)
 
-        svc.click(x, y, 40L)
+        SkyAccessibilityService.tap(x, y, 72L)
         handler.postDelayed({
-            SkyAccessibilityService.instance?.click(x, y, 40L)
+            SkyAccessibilityService.tap(x, y, 72L)
             handler.postDelayed({
                 returningHome = false
                 lastTargetSeenMs = System.currentTimeMillis()
